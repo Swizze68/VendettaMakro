@@ -17,11 +17,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 1.0.1
+;@Ahk2Exe-SetVersion 1.0.2
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "1.0.1"
+APPVERSION := "1.0.2"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 SendMode "Event"
 SetKeyDelay -1, -1
@@ -5057,13 +5057,13 @@ LoadPreset(name, slotIdx := 0, onlyMacro := false, part := "all") {
     oldRec := edRecKey.Value
     edits := PresetEdits()
     newSteps := []
-    newRows := Map()
+    rowsIn := Map()
     newSeqOn := false
     newSglOn := false
     newSglKey := ""
     newSglDelay := "500"
     newRounds := "0"
-    newPts := Map()
+    ptsIn := Map()
     newPtOn := false
     newPtRounds := "0"
     for line in StrSplit(store[name], "`n", "`r") {
@@ -5079,7 +5079,7 @@ LoadPreset(name, slotIdx := 0, onlyMacro := false, part := "all") {
         } else if k = "row" {
             p := StrSplit(v, "`t")
             if p.Length >= 6 && IsInteger(p[1]) && p[1] >= 1 && p[1] <= 12
-                newRows[Integer(p[1])] := Map("key", p[2], "delay", p[3], "unit", p[4], "hold", p[5], "forever", p[6] = "1")
+                rowsIn[Integer(p[1])] := Map("key", p[2], "delay", p[3], "unit", p[4], "hold", p[5], "forever", p[6] = "1")
         } else if k = "seqon" {
             newSeqOn := (v = "1")
         } else if k = "sgl" {
@@ -5098,7 +5098,7 @@ LoadPreset(name, slotIdx := 0, onlyMacro := false, part := "all") {
         } else if k = "pt" {
             p := StrSplit(v, "`t")
             if p.Length >= 7 && IsInteger(p[1]) && p[1] >= 1 && p[1] <= 10
-                newPts[Integer(p[1])] := Map("x", p[2], "y", p[3], "delay", p[4], "unit", p[5], "cnt", p[6], "btn", p[7])
+                ptsIn[Integer(p[1])] := Map("x", p[2], "y", p[3], "delay", p[4], "unit", p[5], "cnt", p[6], "btn", p[7])
         } else if onlyMacro {
             continue
         } else if SubStr(k, 1, 2) = "c:" {
@@ -5125,7 +5125,7 @@ LoadPreset(name, slotIdx := 0, onlyMacro := false, part := "all") {
     }
     if part = "all" || part = "keys" {
         target.rows := NewRows()
-        for ri, rm in newRows
+        for ri, rm in rowsIn
             target.rows[ri] := rm
         target.seqOn := newSeqOn
         target.sglOn := newSglOn
@@ -5136,7 +5136,7 @@ LoadPreset(name, slotIdx := 0, onlyMacro := false, part := "all") {
     }
     if part = "all" || part = "points" {
         target.pts := NewPts()
-        for ri, rm in newPts
+        for ri, rm in ptsIn
             target.pts[ri] := rm
         target.ptOn := newPtOn
         target.ptRounds := newPtRounds
