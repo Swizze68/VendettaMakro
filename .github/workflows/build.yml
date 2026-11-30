@@ -7,7 +7,7 @@ name: Vendetta bauen
 on:
   push:
     branches: [main]
-    paths: ['Vendetta.ahk', 'Vendetta.ico', 'Vendetta.png', '.github/workflows/build.yml']
+    paths: ['Vendetta.ahk', 'RappelzErweckung_Lib.ahk', 'OCR.ahk', 'Vendetta.ico', 'Vendetta.png', '.github/workflows/build.yml']
   workflow_dispatch:
 
 permissions:
@@ -54,6 +54,9 @@ jobs:
         if: steps.ver.outputs.skip != 'true'
         shell: pwsh
         run: |
+          foreach ($f in 'OCR.ahk', 'RappelzErweckung_Lib.ahk', 'Vendetta.png') {
+            if (!(Test-Path $f)) { throw "$f fehlt im Repo" }
+          }
           $ver = "${{ steps.ver.outputs.version }}"
           $c = Get-Content Vendetta.ahk -Raw -Encoding utf8
           $c = $c -replace ';@Ahk2Exe-SetVersion .*', ";@Ahk2Exe-SetVersion $ver"
@@ -76,5 +79,5 @@ jobs:
           tag_name: v${{ steps.ver.outputs.version }}
           target_commitish: ${{ github.sha }}
           name: Vendetta v${{ steps.ver.outputs.version }}
-          body: Automatisch gebaut aus ${{ github.sha }}.
+          body_path: RELEASE_NOTES.md
           files: Vendetta.exe

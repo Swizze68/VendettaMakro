@@ -1,3 +1,6 @@
 *.exe
 Vendetta.noadmin
 tools/
+RappelzErweckung.ini
+Erweckung_Logs/
+Backup_*/

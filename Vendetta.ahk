@@ -10,19 +10,22 @@
 ;      Start/Stopp · Auto-Clicker · Makro (Liste, Wiedergabe, Aufnahme)
 ;      Tasten-Reihe · Klickpunkte · Instanzen-Tabelle · Scrollbar/Größe
 ;      Spielfenster · Eingaben senden · Auto-Pause · Presets/Sitzung
-;      Verschlüsselter Speicher · Mini-Icon
+;      Verschlüsselter Speicher · Mini-Icon · Rappelz Erweckung
 ; ============================================================================
 #Requires AutoHotkey v2.0
 #SingleInstance Force
+#Include *i OCR.ahk                  ; Windows-Texterkennung (github.com/Descolada/OCR) – fuer die Erweckung
+#Include RappelzErweckung_Lib.ahk    ; Rappelz Erweckung (Klasse "Erweckung")
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 1.0.5
+;@Ahk2Exe-SetVersion 1.1.0
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "1.0.5"
+APPVERSION := "1.1.0"
 UPDATE_REPO := "Swizze68/VendettaMakro"
+UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
 SetKeyDelay -1, -1
 SetMouseDelay -1
@@ -1356,6 +1359,65 @@ Tile(778, 122, icClicker, "Auto-Clicker", "Schnell klicken mit eigener Taste", (
 Tile(12, 300, icInst, "Instanzen", "Mehrere Spielfenster gleichzeitig steuern", (*) => ShowPage(8))
 Tile(395, 300, icProfile, "Profile", "Einstellungen speichern und laden", ProfileMenu)
 Tile(778, 300, icSettings, "Einstellungen", "Tasten, Eingabe-Modus und Auto-Pause", (*) => ShowPage(4))
+Tile(12, 478, icMacro, "Rappelz Erweckung", "Stats automatisch erwecken bis zum Zielwert", (*) => ShowPage(10))
+
+; ============================================================================
+; Seite 10: RAPPELZ ERWECKUNG (Logik steckt in RappelzErweckung_Lib.ahk)
+; ============================================================================
+pages.Push([])
+Frame(10, 12, 96, 560, 576, "ABLAUF")
+Lbl(10, 28, 126, 528, "Ein Schritt pro Zeile:", CMUTED, 20)
+Lbl(10, 28, 146, 528, "drag VON NACH · click P · rclick P · dclick P · hover P · key TASTE · wait MS", CMUTED, 20)
+edErwSteps := Reg(10, g.Add("Edit", Format("x28 y172 w528 h416 Multi WantReturn -Wrap -E0x200 c{} Background{}", CTXT, CEDIT)))
+DarkCtl(edErwSteps)
+Btn(10, 28, 600, 170, 32, "💾  Speichern", (*) => ErwSave())
+Btn(10, 206, 600, 170, 32, "↺  Neu laden", ErwLoadUI)
+Btn(10, 384, 600, 172, 32, "⚙  .ini öffnen", (*) => Erweckung.OpenSettings())
+Btn(10, 28, 638, 528, 30, "📋  Vorlage: Enhance-Fenster (Enhance klicken + Tooltip lesen)", ErwTemplate)
+
+Frame(10, 588, 96, 560, 296)
+Lbl(10, 602, 101, 90, "ZIELWERTE", "FFFFFF", 22).SetFont("s10 bold")
+Choice(10, "erwart", ["Erweckung (Awakened)", "Identifikation (4 Slots)"], 700, 100, 214, 24, "Identifikation (4 Slots)", 4)
+groups["erwart"][1].OnEvent("Click", (*) => ErwArtSwitch("Awakened"))
+groups["erwart"][2].OnEvent("Click", (*) => ErwArtSwitch("Identification"))
+erwArt := "Identification"
+Lbl(10, 604, 127, 528, "Ein Ziel pro Zeile:  Name >= Wert  (<=, =)  ·  DE oder EN  ·  ! davor = Pflicht", CMUTED, 20)
+btnErwStat := Btn(10, 604, 148, 286, 28, "", ErwStatMenu, CFIELD)
+btnErwStat.Opt("+Left")
+Btn(10, 890, 148, 18, 28, "▾", ErwStatMenu, CFIELD, CMUTED)
+btnErwOp := Btn(10, 914, 148, 40, 28, ">=", ErwOpToggle)
+edErwVal := Edt(10, 960, 151, 60, "8")
+Btn(10, 1026, 148, 106, 28, "＋ Hinzufügen", ErwAddTarget)
+edErwTargets := Reg(10, g.Add("Edit", Format("x604 y182 w528 h86 Multi WantReturn -Wrap VScroll -E0x200 c{} Background{}", CTXT, CEDIT)))
+DarkCtl(edErwTargets, "DarkMode_Explorer")
+Btn(10, 604, 274, 240, 30, "📚  Vorgaben / Presets  ▾", ErwPresetMenu, CSEL, "FFFFFF")
+Btn(10, 850, 274, 168, 30, "💾  Als Vorgabe sichern", ErwPresetSave)
+Btn(10, 1024, 274, 108, 30, "✖  Leeren", ErwClearTargets, , CREDTXT)
+ErwSetStat(Erweckung.StatOf("Critical Power"))
+Lbl(10, 604, 312, 70, "Treffer", CMUTED, 28)
+Choice(10, "erwmode", ["alle", "mindestens"], 676, 312, 110, 28, "alle", 6)
+edErwMin := Edt(10, 912, 315, 44, "2")
+Lbl(10, 962, 312, 120, "Ziele", CMUTED, 28)
+Lbl(10, 604, 348, 116, "Max. Versuche", CMUTED, 28)
+edErwMax := Edt(10, 722, 351, 64, "100")
+Lbl(10, 802, 348, 140, "Warten vor Lesen", CMUTED, 28)
+edErwWait := Edt(10, 944, 351, 60, "600")
+; jede Eingabe merkt sich die Seite selbst (kurz nach dem Tippen)
+for c in [edErwSteps, edErwTargets, edErwMin, edErwMax, edErwWait]
+    c.OnEvent("Change", ErwTouch)
+for c in groups["erwmode"]
+    c.OnEvent("Click", ErwTouch)
+Lbl(10, 1010, 348, 40, "ms", CMUTED, 28)
+
+Frame(10, 588, 404, 560, 268, "STEUERUNG")
+Btn(10, 604, 440, 260, 34, "⌖  Kalibrieren", ErwAction.Bind("cal"))
+Btn(10, 872, 440, 260, 34, "✓  Punkt übernehmen", (*) => Erweckung.CalTake())
+Btn(10, 604, 482, 260, 34, "🔍  Test (Stats lesen)", ErwAction.Bind("test"))
+Btn(10, 872, 482, 260, 34, "📂  Log-Ordner", (*) => Erweckung.OpenLogs())
+btnErwRun := Btn(10, 604, 524, 528, 40, "▶  ERWECKUNG STARTEN", ErwAction.Bind("run"), CACC)
+btnErwRun.SetFont("s11 bold")
+lbErwKeys := Lbl(10, 604, 572, 528, "", CMUTED, 22)
+lbErwStatus := Reg(10, g.Add("Text", Format("x604 y598 w528 h66 c{} Background{}", CTXT, CBG), "Bereit"))
 
 ; ============================================================================
 ; Seite 8: Start (Instanzen-Tabelle + Presets)
@@ -2480,6 +2542,7 @@ OnMessage(0x201, MiniDown)
 ; ============================================================================
 g.OnEvent("Close", (*) => ExitApp())
 DarkTitle(g.Hwnd)
+ErwInit()
 ShowPage(9)
 
 BindClickerHK("", "F6")
@@ -2676,6 +2739,9 @@ ShowPage(n, *) {
             c.Visible := (n = 2)      ; Preset-Liste nur bei MAKRO & CLICKER
     if n = 8
         try MultiRefresh()
+    ErwAutoSave()          ; noch nicht gespeicherte Eingaben der Erweckung sichern
+    if n = 10
+        try ErwLoadUI()
     if shown {
         DllCall("SendMessage", "Ptr", g.Hwnd, "UInt", 0xB, "Ptr", 1, "Ptr", 0)
         DllCall("RedrawWindow", "Ptr", g.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x185)
@@ -2951,7 +3017,7 @@ UpdateInfo() {
         winTxt := boundN "x " sel["inmode"]
     SetTxt(lbBig, Round(IntervalMs(), 1) " ms   ·   " cps " CPS")
     SetTxt(lbHome, slots.Length " Instanzen  ·  " runN " laufen  ·  " boundN " Fenster gebunden  ·  Profil: " (curProfile = "" ? "—" : curProfile) "   ")
-    SetTxt(btnClick, curPage = 5 ? "▶  START" : curPage = 2 ? "START MAKRO" : "START ALLE")
+    SetTxt(btnClick, curPage = 10 ? (Erweckung.Running ? "■  ERWECKUNG" : "▶  ERWECKEN") : curPage = 5 ? "▶  START" : curPage = 2 ? "START MAKRO" : "START ALLE")
     SetTxt(btnClk, clicking ? "■  Clicker stoppen" : "▶  Clicker starten")
     if mRows.Length
         MultiUpdate()
@@ -2978,6 +3044,10 @@ CpsTick() {
 ; Start / Stopp und Aufgaben
 ; ============================================================================
 StartCurrent(*) {
+    if curPage = 10 {
+        ErwAction("run")
+        return
+    }
     if clicking || AnyRunning() || recording
         return
     at := Trim(edStartAt.Value)
@@ -3011,6 +3081,7 @@ StopAll(*) {
         sl.running := false
     if recording
         StopRecording()
+    try Erweckung.Stop()
     SetInfo("Gestoppt")
 }
 
@@ -3022,6 +3093,7 @@ ArmStop() {
 
 ExitHandler(*) {
     DllCall("winmm\timeEndPeriod", "UInt", 1)
+    try ErwAutoSave()
     try SaveSession()
 }
 
@@ -5666,6 +5738,11 @@ SetStepType(t, *) {
 ; fragt GitHub im Hintergrund nach der neuesten Version (blockiert die Oberflaeche nicht)
 CheckUpdate(manual := false, *) {
     global updReq, updManual, updT0
+    if UPDATES_PAUSED {
+        if (manual = true)
+            SetInfo("Updates sind zurzeit pausiert")
+        return
+    }
     if IsObject(updReq)
         return
     updManual := (manual = true)
@@ -5748,7 +5825,7 @@ VerNewer(a, b) {
 
 ; neue Exe laden, sich selbst ersetzen und neu starten (Presets liegen in AppData und bleiben)
 DoUpdate(*) {
-    if updUrl = ""
+    if UPDATES_PAUSED || updUrl = ""
         return
     if !A_IsCompiled {
         Run "https://github.com/" UPDATE_REPO "/releases/latest"
@@ -5795,4 +5872,408 @@ DoUpdate(*) {
     FileAppend cmd, bat, "CP0"
     Run(A_ComSpec ' /c "' bat '"', A_Temp, "Hide")
     ExitApp
+}
+
+; ============================================================================
+; Rappelz Erweckung (Seite 10) – Anbindung an die Klasse aus RappelzErweckung_Lib.ahk
+; ============================================================================
+ErwInit() {
+    Erweckung.Init(A_ScriptDir "\RappelzErweckung.ini", A_ScriptDir "\Erweckung_Logs")
+    Erweckung.OnStatus := ErwStatus
+    Erweckung.OnDone := ErwDone
+    Erweckung.OnBefore := ErwFlush
+    ; frühere Version wertete beide Abschnitte zusammen aus -> auf Identifikation festlegen
+    if Erweckung.Sects().Length != 1
+        Erweckung.SetArt("Identification")
+    ErwLoadUI()
+    k := Erweckung.BindHotkeys()
+    SetTxt(lbErwKeys, "Tasten:  " k["Kalibrieren"] " Kalibrieren  ·  " k["Punkt"] " Punkt  ·  "
+        . k["StartStopp"] " Start/Stopp  ·  " k["Test"] " Test  ·  Not-Aus wie eingestellt")
+}
+
+ErwLoadUI(*) {
+    global erwArt := Erweckung.Art(), erwSaved
+    ErwShowArt()
+    txt := ""
+    for v in Erweckung.GetList("Ablauf", "Schritt")
+        txt .= v "`r`n"
+    edErwSteps.Value := txt
+    txt := ""
+    for v in Erweckung.GetList("Ziele", "Ziel")
+        txt .= v "`r`n"
+    edErwTargets.Value := txt
+    ChoiceClick("erwmode", Erweckung.Ini("Ziele", "Modus", "alle") = "mindestens" ? "mindestens" : "alle")
+    edErwMin.Value := Erweckung.Ini("Ziele", "MindestTreffer", "2")
+    edErwMax.Value := Erweckung.Ini("Allgemein", "MaxVersuche", "100")
+    edErwWait.Value := Erweckung.Ini("Allgemein", "WartenVorLesen", "600")
+    SetTimer(ErwAutoSave, 0)
+    erwSaved := ErwSnap()
+}
+
+; alle Felder der Seite als ein Text – Vergleich mit dem zuletzt geladenen/gespeicherten Stand
+ErwSnap() {
+    return edErwSteps.Value "|" edErwTargets.Value "|" edErwMin.Value "|" edErwMax.Value "|" edErwWait.Value "|" sel["erwmode"]
+}
+
+ErwIsDirty() {
+    return IsSet(erwSaved) && ErwSnap() !== erwSaved
+}
+
+; Eingabe geändert -> 0,4 s nach dem letzten Tippen speichern
+ErwTouch(*) {
+    SetTimer(ErwAutoSave, -400)
+}
+
+; speichert still; unfertige Zeilen (z. B. gerade beim Tippen) werden noch nicht übernommen
+ErwAutoSave() {
+    if !ErwIsDirty()
+        return
+    if ErwSave(true, true)
+        SetInfo("Automatisch gespeichert  ·  Max. Versuche: " Erweckung.Ini("Allgemein", "MaxVersuche"))
+}
+
+; vor Start/Test per Taste: offene Eingaben speichern, bei Fehlern melden und nicht starten
+ErwFlush() {
+    return !ErwIsDirty() || ErwSave(true)
+}
+
+; Zahl aus einem Feld ("1.000" und "1 000" = 1000); ungültig -> gespeicherten Wert behalten
+ErwSaveNum(ed, section, key, min) {
+    n := RegExReplace(ed.Value, "[.\s]")
+    if IsInteger(n) && n >= min && n <= 999999
+        && Erweckung.Ini(section, key) != Integer(n)
+        IniWrite(Integer(n), Erweckung.IniPath, section, key)
+}
+
+; speichert die Seite in die .ini; silent = nur bei Fehlern melden, quiet = auch dann nicht
+ErwSave(silent := false, quiet := false) {
+    global erwSaved
+    SetTimer(ErwAutoSave, 0)
+    ; Zahlen und Modus immer sichern, auch wenn unten gerade eine Zeile unfertig ist
+    IniWrite(sel["erwmode"], Erweckung.IniPath, "Ziele", "Modus")
+    ErwSaveNum(edErwMin, "Ziele", "MindestTreffer", 1)
+    ErwSaveNum(edErwMax, "Allgemein", "MaxVersuche", 1)
+    ErwSaveNum(edErwWait, "Allgemein", "WartenVorLesen", 0)
+    stepsArr := []
+    for line in StrSplit(edErwSteps.Value, "`n", "`r") {
+        line := Trim(RegExReplace(line, "\s+", " "))
+        if (line = "" || SubStr(line, 1, 1) = ";")
+            continue
+        a := StrSplit(line, " ")
+        act := StrLower(a[1])
+        need := Map("drag", 3, "click", 2, "rclick", 2, "dclick", 2, "hover", 2, "key", 2, "wait", 2)
+        if !need.Has(act) || a.Length < need[act] || (act = "wait" && !IsInteger(a[2])) {
+            if !quiet
+                MsgBox("Ablauf: Zeile ist ungültig:`n`n" line, "Rappelz Erweckung", "Icon!")
+            return false
+        }
+        stepsArr.Push(line)
+    }
+    tgtArr := []
+    for line in StrSplit(edErwTargets.Value, "`n", "`r") {
+        line := Trim(line)
+        if (line = "" || SubStr(line, 1, 1) = ";")
+            continue
+        if !RegExMatch(line, "^(.+?)\s*(>=|<=|=)\s*([-+]?\d+(?:[.,]\d+)?)\s*$") {
+            if !quiet
+                MsgBox("Zielwerte: Zeile ist ungültig:`n`n" line "`n`nBeispiel:  STR|Stärke >= 15", "Rappelz Erweckung", "Icon!")
+            return false
+        }
+        tgtArr.Push(line)
+    }
+    if !stepsArr.Length || !tgtArr.Length {
+        if !quiet
+            MsgBox("Bitte mindestens einen Schritt und ein Ziel eintragen.", "Rappelz Erweckung", "Icon!")
+        return false
+    }
+    Erweckung.SetList("Ablauf", "Schritt", stepsArr)
+    Erweckung.SetList("Ziele", "Ziel", tgtArr)
+    Erweckung.SetArt(erwArt)
+    erwSaved := ErwSnap()
+    if !silent
+        SetInfo("Erweckung: Einstellungen gespeichert")
+    return true
+}
+
+; Buttons auf Seite 10: vorher speichern, dann ausführen
+ErwAction(what, *) {
+    if (what = "run" && Erweckung.Running) {
+        Erweckung.Stop()
+        return
+    }
+    if !ErwSave(true)
+        return
+    if (what = "cal")
+        Erweckung.StartCalibration()
+    else if (what = "test")
+        Erweckung.Test()
+    else if (what = "run")
+        Erweckung.Start(3000)       ; 3 s Zeit, um ins Spiel zu wechseln
+}
+
+; Vorlage: Fenster ist offen, Item + Steine liegen drin -> nur noch "Erwecken" klicken
+ErwTemplate(*) {
+    edErwSteps.Value := "click enhance_button`r`nwait 1200`r`nhover target_item`r`nwait 400`r`n"
+    edErwWait.Value := "300"
+    SetTxt(lbErwStatus, "Vorlage eingetragen → Speichern → Kalibrieren:`n"
+        . "nur Enhance-Button und Target-Item – den Tooltip findet der Bot selbst.")
+}
+
+ErwStatus(msg) {
+    Erweckung.ShowTip(msg)          ; Hinweis auch im Spiel sichtbar
+    if (msg != "") {
+        SetTxt(lbErwStatus, msg)
+        SetInfo("Erweckung: " StrReplace(msg, "`n", "  ·  "))
+    }
+    SetTxt(btnErwRun, Erweckung.Running ? "■  ERWECKUNG STOPPEN" : "▶  ERWECKUNG STARTEN")
+}
+
+ErwDone(found, msg) {
+    Erweckung.ShowTip("")
+    SetTxt(lbErwStatus, msg)
+    SetTxt(btnErwRun, "▶  ERWECKUNG STARTEN")
+    SetInfo(found ? "Erweckung: ZIELWERTE ERREICHT!" : "Erweckung beendet")
+    MsgBox(msg, "Rappelz Erweckung", found ? "Iconi" : "")
+}
+
+; --- Art der Erweckung: jede Art behält ihre eigenen Ziele ---
+ErwShowArt() {
+    ChoiceClick("erwart", erwArt = "Awakened" ? "Erweckung (Awakened)" : "Identifikation (4 Slots)")
+}
+
+ErwArtSwitch(art) {
+    global erwArt, erwUndo
+    if Erweckung.Running {
+        ErwShowArt()
+        SetInfo("Erst die Erweckung stoppen.")
+        return
+    }
+    if (art = erwArt)
+        return
+    SetTimer(ErwAutoSave, 0)
+    lines := ErwTargetLines()
+    if lines.Length
+        Erweckung.SaveArtTargets(erwArt, sel["erwmode"], edErwMin.Value, lines)
+    erwArt := art, erwUndo := ""
+    ErwApplyPreset(Erweckung.ArtTargets(art), true)
+    ErwShowArt()
+    ErwSetStat(Erweckung.StatOf("Critical Power"))
+    SetInfo(art = "Awakened" ? "Erweckung: nur [Awakened Bonus] wird gelesen, keine Slots"
+        : "Identifikation: nur [Effect of Identification] wird gelesen, Krit. Kraft höchstens 11, bis 4 Slots")
+}
+
+; --- Zielwerte-Baukasten und Vorgaben (Stats und Vorgaben stehen in der Lib) ---
+ErwSetStat(s, *) {
+    global erwStat := s
+    SetTxt(btnErwStat, "  " s.de "  ·  " s.en)
+    val := Erweckung.StatVal(s, erwArt)
+    edErwVal.Value := val
+    if IsSet(lbStatus) && val = ""
+        SetInfo("Für " s.de " ist kein Richtwert bekannt – bitte selbst einen Wert eintragen.")
+}
+
+; Skill als Ziel (Klasse nur zur Anzeige)
+ErwSetSkill(name, cls, *) {
+    global erwStat := {skill: name, en: "", de: name}
+    SetTxt(btnErwStat, "  Skill  ·  " name (cls = "" ? "" : "  (" cls ")"))
+    SetTxt(btnErwOp, ">=")
+    edErwVal.Value := 1
+    SetInfo("Skill " name " gewählt – mit „Hinzufügen“ übernehmen. Mehrere Skills = einer davon reicht.")
+}
+
+ErwOtherSkill(*) {
+    r := InputBox("Skill genau wie im Tooltip (englisch), ohne +1:", "Skill eingeben", "w340 h130")
+    name := r.Result = "OK" ? Trim(RegExReplace(r.Value, "[=<>|!:;\[\]\r\n]")) : ""
+    if StrLen(name) >= 3
+        ErwSetSkill(Erweckung.SkillName(name), "")
+}
+
+; fügt den Skill an eine vorhandene Skill-Zeile an (oder-verknüpft), sonst neue Zeile
+ErwAddSkill() {
+    name := erwStat.skill, arr := ErwTargetLines(), done := false
+    for i, l in arr {
+        have := RegExMatch(l, "^(.+?)\s*(>=|<=|=)", &m) ? Erweckung.SkillNames(m[1]) : ""
+        if !IsObject(have) || done
+            continue
+        done := true
+        for h in have
+            if (h = name) {
+                SetInfo("Skill " name " steht schon in den Zielen.")
+                return
+            }
+        have.Push(name)
+        arr[i] := (SubStr(l, 1, 1) = "!" ? "!" : "") Erweckung.SkillTarget(have)
+    }
+    if !done
+        arr.Push(Erweckung.SkillTarget([name]))
+    ErwRemember()
+    ErwSetLines(arr)
+    if ErwSave(true)
+        SetInfo(done ? "Skill ergänzt (einer davon reicht): " name : "Skill hinzugefügt: " name)
+}
+
+ErwStatMenu(*) {
+    m := Menu(), subs := Map()
+    for s in Erweckung.Stats() {
+        if s.en = "Slots" && erwArt = "Awakened"
+            continue        ; bei der Erweckung gibt es keine Slots
+        if !subs.Has(s.cat) {
+            subs[s.cat] := Menu()
+            m.Add(StrReplace(s.cat, "&", "&&"), subs[s.cat])
+        }
+        subs[s.cat].Add(s.de "  ·  " s.en, ErwSetStat.Bind(s))
+    }
+    if erwArt = "Identification" {
+        sk := Menu(), cls := Map()
+        for s in Erweckung.Skills() {
+            if !cls.Has(s.cls) {
+                cls[s.cls] := Menu()
+                sk.Add(s.cls, cls[s.cls])
+            }
+            cls[s.cls].Add(s.name, ErwSetSkill.Bind(s.name, s.cls))
+        }
+        sk.Add()
+        sk.Add("Anderer Skill …  /  Other skill …", ErwOtherSkill)
+        m.Add("Skills", sk)
+    }
+    m.Show()
+}
+
+ErwOpToggle(*) {
+    SetTxt(btnErwOp, btnErwOp.Text = ">=" ? "<=" : btnErwOp.Text = "<=" ? "=" : ">=")
+}
+
+; Zeilen des Zielwerte-Editors (ohne Leerzeilen und Kommentare)
+ErwTargetLines() {
+    out := []
+    for line in StrSplit(edErwTargets.Value, "`n", "`r")
+        if (Trim(line) != "" && SubStr(Trim(line), 1, 1) != ";")
+            out.Push(Trim(line))
+    return out
+}
+
+ErwSetLines(arr) {
+    txt := ""
+    for l in arr
+        txt .= l "`r`n"
+    edErwTargets.Value := txt
+}
+
+; Stat einer Zielzeile ("" = unbekannt) – damit ein Stat nicht doppelt eingetragen wird
+ErwLineStat(line) {
+    if !RegExMatch(line, "^!?\s*(?:[^:|]+:\s*)?(.+?)\s*(>=|<=|=)", &m)
+        return ""
+    for n in StrSplit(m[1], "|", " ")
+        if IsObject(s := Erweckung.StatOf(n))
+            return s
+    return ""
+}
+
+ErwAddTarget(*) {
+    if erwStat.HasOwnProp("skill") {
+        ErwAddSkill()
+        return
+    }
+    val := StrReplace(Trim(edErwVal.Value), ",", ".")
+    if !IsNumber(val) {
+        SetInfo("Bitte einen Wert für " erwStat.de " eintragen.")
+        edErwVal.Focus()
+        return
+    }
+    line := Erweckung.StatTarget(erwStat, btnErwOp.Text, val)
+    arr := ErwTargetLines(), done := false
+    for i, l in arr
+        if !done && ErwLineStat(l) = erwStat {
+            arr[i] := (SubStr(l, 1, 1) = "!" ? "!" : "") line
+            done := true
+        }
+    if !done
+        arr.Push(line)
+    ErwRemember()
+    ErwSetLines(arr)
+    if !ErwSave(true)
+        return
+    msg := ""
+    try msg := Erweckung.CheckTargets(Erweckung.ReadTargets())
+    if msg != ""
+        SetInfo("⚠  " StrReplace(msg, "`n", "  ·  "))
+    else
+        SetInfo((done ? "Ziel geändert: " : "Ziel hinzugefügt: ") erwStat.de " " btnErwOp.Text " " val)
+}
+
+; Stand vor der letzten Änderung, für "Rückgängig" im Vorgaben-Menü
+ErwRemember() {
+    global erwUndo := {name: "", mode: sel["erwmode"], min: edErwMin.Value, targets: ErwTargetLines()}
+}
+
+ErwClearTargets(*) {
+    ErwRemember()
+    edErwTargets.Value := ""
+    SetInfo("Ziele geleert – zurückholen über Vorgaben → Rückgängig")
+}
+
+ErwApplyPreset(p, undo := false, *) {
+    if !undo
+        ErwRemember()
+    ErwSetLines(p.targets)
+    ChoiceClick("erwmode", p.mode = "mindestens" ? "mindestens" : "alle")
+    edErwMin.Value := p.min
+    if p.targets.Length && ErwSave(true)
+        SetInfo(p.name = "" ? "Vorherige Ziele wiederhergestellt" : "Vorgabe geladen: " p.name)
+}
+
+ErwPresetMenu(*) {
+    m := Menu(), subs := Map()
+    for p in Erweckung.Presets(erwArt) {
+        if !subs.Has(p.cat) {
+            subs[p.cat] := Menu()
+            m.Add(StrReplace(p.cat, "&", "&&"), subs[p.cat])
+        }
+        subs[p.cat].Add(StrReplace(p.name, "&", "&&"), ErwApplyPreset.Bind(p, false))
+    }
+    own := Erweckung.OwnPresets(erwArt)
+    if own.Length {
+        mine := Menu(), del := Menu()
+        for p in own {
+            mine.Add(StrReplace(p.name, "&", "&&"), ErwApplyPreset.Bind(p, false))
+            del.Add(StrReplace(p.name, "&", "&&"), ErwPresetDelete.Bind(p.name))
+        }
+        m.Add()
+        m.Add("Eigene / My presets", mine)
+        m.Add("Eigene löschen / Delete", del)
+    }
+    m.Add()
+    m.Add("💾  Aktuelle Ziele sichern … / Save", ErwPresetSave)
+    if IsSet(erwUndo) && IsObject(erwUndo)
+        m.Add("↶  Rückgängig / Undo", ErwApplyPreset.Bind(erwUndo, true))
+    m.Show()
+}
+
+ErwPresetSave(*) {
+    arr := ErwTargetLines()
+    if !arr.Length {
+        SetInfo("Es sind noch keine Ziele eingetragen.")
+        return
+    }
+    if !ErwSave(true)
+        return
+    r := InputBox("Name für die Vorgabe:", "Vorgabe sichern", "w320 h130")
+    if r.Result != "OK"
+        return
+    ; Zeichen entfernen, die in der .ini stören
+    name := Trim(RegExReplace(r.Value, "[=\[\];\r\n]"))
+    if name = ""
+        return
+    for p in Erweckung.OwnPresets()
+        if p.name = name && MsgBox("Die Vorgabe gibt es schon. Überschreiben?", "Vendetta", "YesNo Icon?") != "Yes"
+            return
+    Erweckung.SaveOwnPreset(name, sel["erwmode"], erwArt, edErwMin.Value, arr)
+    SetInfo("Vorgabe gesichert: " name)
+}
+
+ErwPresetDelete(name, *) {
+    if MsgBox("Vorgabe „" name "“ löschen?", "Vendetta", "YesNo Icon?") != "Yes"
+        return
+    Erweckung.DeleteOwnPreset(name)
+    SetInfo("Vorgabe gelöscht: " name)
 }
