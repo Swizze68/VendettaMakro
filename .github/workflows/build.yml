@@ -1,12 +1,13 @@
-# Baut Vendetta.exe auf GitHub und haengt sie an das Release.
-# Ausloeser: ein neues Release mit Tag wie "v1.0.1" (oder ein Tag-Push)
+# Baut Vendetta.exe auf GitHub und veroeffentlicht sie als Release.
+# Ausloeser: Push auf main. Steht in Vendetta.ahk eine neue Versionsnummer
+# (APPVERSION := "1.0.1") und gibt es dafuer noch kein Release "v1.0.1",
+# wird gebaut und das Release automatisch angelegt.
 name: Vendetta bauen
 
 on:
-  release:
-    types: [published]
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['Vendetta.ahk', 'Vendetta.ico', 'Vendetta.png', '.github/workflows/build.yml']
   workflow_dispatch:
 
 permissions:
@@ -18,7 +19,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Versionsnummer lesen
+        id: ver
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $m = Select-String -Path Vendetta.ahk -Pattern 'APPVERSION := "([^"]+)"' | Select-Object -First 1
+          if (!$m) { throw "APPVERSION nicht gefunden" }
+          $ver = $m.Matches[0].Groups[1].Value
+          Write-Host "Version im Code: $ver"
+          "version=$ver" >> $env:GITHUB_OUTPUT
+          gh release view "v$ver" --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release v$ver gibt es schon - nichts zu tun."
+            "skip=true" >> $env:GITHUB_OUTPUT
+          } else {
+            "skip=false" >> $env:GITHUB_OUTPUT
+          }
+          exit 0
+
       - name: AutoHotkey v2 und Ahk2Exe holen
+        if: steps.ver.outputs.skip != 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -28,20 +50,14 @@ jobs:
           gh release download --repo AutoHotkey/Ahk2Exe --pattern "Ahk2Exe*.zip" --dir tools
           Get-ChildItem tools\*.zip | ForEach-Object { Expand-Archive $_.FullName -DestinationPath tools\ahk -Force }
 
-      - name: Versionsnummer einsetzen
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Kompilieren
+        if: steps.ver.outputs.skip != 'true'
         shell: pwsh
         run: |
-          $ver = "${{ github.ref_name }}".TrimStart('v','V')
+          $ver = "${{ steps.ver.outputs.version }}"
           $c = Get-Content Vendetta.ahk -Raw -Encoding utf8
-          $c = $c -replace 'APPVERSION := "[^"]*"', "APPVERSION := `"$ver`""
           $c = $c -replace ';@Ahk2Exe-SetVersion .*', ";@Ahk2Exe-SetVersion $ver"
           Set-Content Vendetta.ahk $c -Encoding utf8BOM -NoNewline
-          Write-Host "Version: $ver"
-
-      - name: Kompilieren
-        shell: pwsh
-        run: |
           $base = (Get-ChildItem -Recurse tools\ahk -Filter AutoHotkey64.exe | Select-Object -First 1).FullName
           $a2e  = (Get-ChildItem -Recurse tools\ahk -Filter Ahk2Exe.exe | Select-Object -First 1).FullName
           Write-Host "Base: $base"
@@ -53,16 +69,12 @@ jobs:
           if (!(Test-Path $out)) { throw "Kompilieren fehlgeschlagen" }
           Get-Item $out | Format-List Name, Length
 
-      - name: Als Release veroeffentlichen
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Release veroeffentlichen
+        if: steps.ver.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Vendetta v${{ steps.ver.outputs.version }}
+          body: Automatisch gebaut aus ${{ github.sha }}.
           files: Vendetta.exe
-          tag_name: ${{ github.ref_name }}
-
-      - name: Exe als Build-Artefakt (manueller Lauf)
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: Vendetta
-          path: Vendetta.exe

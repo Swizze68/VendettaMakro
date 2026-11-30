@@ -11,5 +11,6 @@ dann oben rechts den Knopf „Neues Update verfügbar“.
 
 ## Neue Version veröffentlichen
 
-Ein Tag wie `v1.0.1` pushen – GitHub baut die Exe automatisch und legt sie
-als Release ab.
+In `Vendetta.ahk` die Zeile `APPVERSION := "…"` hochzählen (z. B. `1.0.1`)
+und auf `main` pushen – GitHub baut die Exe automatisch und legt das Release
+`v1.0.1` an.
