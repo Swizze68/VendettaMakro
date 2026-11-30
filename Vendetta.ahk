@@ -17,11 +17,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 1.0.4
+;@Ahk2Exe-SetVersion 1.0.5
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "1.0.4"
+APPVERSION := "1.0.5"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 SendMode "Event"
 SetKeyDelay -1, -1
@@ -743,9 +743,9 @@ centerPath := A_Temp "\Vendetta_center_c.png"
 try WriteB64File(centerB64, centerPath)
 if FileExist(headPath)
     try g.Add("Picture", "x14 y2 w30 h40", headPath)
-Lbl(0, 52, 4, 158, "VENDETTA", CACC, 36).SetFont("s17 bold")
+Lbl(0, 52, 4, 122, "VENDETTA", CACC, 36).SetFont("s17 bold")
 ; Versionsnummer (anklicken = jetzt nach Updates suchen)
-lbVersion := Btn(0, 212, 16, 70, 20, "v" APPVERSION, (*) => CheckUpdate(true), CBG, CMUTED)
+lbVersion := Btn(0, 178, 16, 70, 20, "v" APPVERSION, (*) => CheckUpdate(true), CBG, CMUTED)
 lbVersion.SetFont("s8")
 lbVersion.Opt("+Left")
 ; erscheint nur, wenn auf GitHub eine neuere Version liegt
@@ -762,7 +762,7 @@ for i, td in tabDefs {
     t.line := g.Add("Text", Format("x{} y84 w152 h3 Background{}", 12 + (i - 1) * 156, CBG))
     navBtns.Push(t)
 }
-g.Add("Text", Format("x0 y87 w1160 h1 Background{}", CPANEL2))
+sepTop := g.Add("Text", Format("x0 y87 w1160 h1 Background{}", CPANEL2))   ; auf der Startseite hoeher (keine Reiter)
 lbEditing := Btn(0, 880, 54, 268, 30, "", InstMenu, CFIELD, CTXT)
 lbEditing.Opt("+Left")
 
@@ -1331,10 +1331,10 @@ vbEpdLS3ehUP/W1ahglznlpvEkIiFqLgKXgIj4BB5YmO7wwn8vlX/dzoJsgShaIa8VN/mtMDE/Sp2/Yd
 icSettings := A_Temp "\Vendetta_ic_settings.png"
 try WriteB64File(icSettingsB64, icSettings)
 
-Frame(9, 12, 96, 1136, 58)
-Lbl(9, 28, 103, 520, "Willkommen bei Vendetta", "FFFFFF", 26).SetFont("s13 bold")
-Lbl(9, 28, 128, 520, "Wähle aus, was du einstellen oder starten möchtest.", CMUTED, 20)
-lbHome := Lbl(9, 560, 112, 572, "", CTXT, 26)
+Frame(9, 12, 56, 1136, 58)
+Lbl(9, 28, 63, 520, "Willkommen bei Vendetta", "FFFFFF", 26).SetFont("s13 bold")
+Lbl(9, 28, 88, 520, "Wähle aus, was du einstellen oder starten möchtest.", CMUTED, 20)
+lbHome := Lbl(9, 560, 72, 572, "", CTXT, 26)
 lbHome.Opt("+Right")
 
 Tile(x, y, icon, title, desc, cb) {
@@ -1350,12 +1350,12 @@ Tile(x, y, icon, title, desc, cb) {
     t.SetFont("s11 bold")
     Btn(9, x + 2, y + 126, 365, 22, desc, cb, CPANEL, CMUTED)
 }
-Tile(12, 162, icKeys, "Tasten && Klicks", "Tasten und Klickpunkte im Takt drücken", (*) => ShowPage(5))
-Tile(395, 162, icMacro, "Makro-Recorder", "Abläufe aufnehmen und abspielen", (*) => ShowPage(2))
-Tile(778, 162, icClicker, "Auto-Clicker", "Schnell klicken mit eigener Taste", (*) => ShowPage(2))
-Tile(12, 340, icInst, "Instanzen", "Mehrere Spielfenster gleichzeitig steuern", (*) => ShowPage(8))
-Tile(395, 340, icProfile, "Profile", "Einstellungen speichern und laden", ProfileMenu)
-Tile(778, 340, icSettings, "Einstellungen", "Tasten, Eingabe-Modus und Auto-Pause", (*) => ShowPage(4))
+Tile(12, 122, icKeys, "Tasten && Klicks", "Tasten und Klickpunkte im Takt drücken", (*) => ShowPage(5))
+Tile(395, 122, icMacro, "Makro-Recorder", "Abläufe aufnehmen und abspielen", (*) => ShowPage(2))
+Tile(778, 122, icClicker, "Auto-Clicker", "Schnell klicken mit eigener Taste", (*) => ShowPage(2))
+Tile(12, 300, icInst, "Instanzen", "Mehrere Spielfenster gleichzeitig steuern", (*) => ShowPage(8))
+Tile(395, 300, icProfile, "Profile", "Einstellungen speichern und laden", ProfileMenu)
+Tile(778, 300, icSettings, "Einstellungen", "Tasten, Eingabe-Modus und Auto-Pause", (*) => ShowPage(4))
 
 ; ============================================================================
 ; Seite 8: Start (Instanzen-Tabelle + Presets)
@@ -2669,6 +2669,8 @@ ShowPage(n, *) {
     }
     if IsSet(lbEditing) && IsObject(lbEditing)
         lbEditing.Visible := showNav
+    if IsSet(sepTop) && IsObject(sepTop)
+        sepTop.Move(, showNav ? 87 : 48)      ; Startseite: schmale Kopfzeile nur mit Logo
     if IsSet(profCtrls) && IsObject(profCtrls)
         for c in profCtrls
             c.Visible := (n = 2)      ; Preset-Liste nur bei MAKRO & CLICKER
