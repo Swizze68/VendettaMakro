@@ -17,11 +17,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 1.0.0
+;@Ahk2Exe-SetVersion 1.0.1
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "1.0.0"
+APPVERSION := "1.0.1"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 SendMode "Event"
 SetKeyDelay -1, -1
@@ -32,8 +32,7 @@ DllCall("winmm\timeBeginPeriod", "UInt", 1)
 OnExit(ExitHandler)
 
 ; --- Als Administrator neu starten (noetig, damit Eingaben im Spiel ankommen) ---
-; Testschalter: liegt "Vendetta.noadmin" neben der Datei, startet Vendetta ohne Adminrechte
-if !A_IsAdmin && !FileExist(A_ScriptDir "\Vendetta.noadmin") {
+if !A_IsAdmin {
     try Run '*RunAs "' (A_IsCompiled ? A_ScriptFullPath : A_AhkPath '" "' A_ScriptFullPath) '"'
     ExitApp
 }
@@ -59,9 +58,7 @@ COFF := "4E5A6C"
 CRED := "B8323A"
 CTXT := "E8EEF6"
 CFIELD := "1E2836"
-CSWOFF := "26303F"
 CSWON := "0E5563"
-CKNOB := "5FE0F2"
 CRUNBG := "3A1E2A"
 CKEYTXT := "A9B6C8"
 CMUTED := "8D9AAD"
@@ -117,10 +114,7 @@ curPage := 0
 clickCount := 0
 cps := 0
 syncing := false
-held := Map()
-heldM := Map()
 ih := ""
-recEvents := []
 downKeys := Map()
 mDown := Map()
 lastX := 0
@@ -142,7 +136,6 @@ testUntil := 0
 recLast := 0
 recCount := 0
 bannerSt := -1
-presetDir := ""
 store := Map()
 store.CaseSense := "Off"
 sessionTxt := ""
@@ -152,7 +145,6 @@ listOff := 0
 MAXROWS := 14
 BASEROWS := 8
 visRows := 8
-WINW := 1160
 WINH := 756
 curProfile := ""
 profNames := []
@@ -160,7 +152,6 @@ layoutReady := false
 sbCtl := ""
 frBorder := ""
 frInner := ""
-presetCtrls := []
 bottomCtrls := []
 profCtrls := []
 updTag := ""
@@ -172,8 +163,6 @@ markers := []
 ptShowOn := false
 pointPick := 0
 mini := ""
-miniPic := ""
-miniBar := ""
 miniX := ""
 miniY := ""
 miniSt := -1
@@ -777,9 +766,6 @@ g.Add("Text", Format("x0 y87 w1160 h1 Background{}", CPANEL2))
 lbEditing := Btn(0, 880, 54, 268, 30, "", InstMenu, CFIELD, CTXT)
 lbEditing.Opt("+Left")
 
-cx := 28
-cy := 186
-
 ; ============================================================================
 ; Seite 2: MAKRO & CLICKER (links Makro, rechts Auto-Clicker) - in Karten gegliedert
 ; ============================================================================
@@ -881,63 +867,63 @@ lbBig.Opt("+Center")
 ; ============================================================================
 ; Seite 4: Einstellungen (Allgemein | Eingabe + Fenster | Auto-Pause)
 ; ============================================================================
-Frame(4, 12, 148, 320, 340, "ALLGEMEIN")
-Frame(4, 340, 148, 320, 340, "EINGABE  ·  FENSTER")
-Frame(4, 668, 148, 320, 340, "AUTO-PAUSE")
+Frame(4, 92, 96, 320, 340, "ALLGEMEIN")
+Frame(4, 420, 96, 320, 340, "EINGABE  ·  FENSTER")
+Frame(4, 748, 96, 320, 340, "AUTO-PAUSE")
 
-Lbl(4, 24, 186, 126, "Makro abspielen")
-edRunKey := Edt(4, 154, 187, 60, "F1", true)
-Btn(4, 220, 184, 100, 28, "Wählen", ChooseRunKey)
-Lbl(4, 24, 222, 126, "Aufnahme")
-edRecKey := Edt(4, 154, 223, 60, "F3", true)
-Btn(4, 220, 220, 100, 28, "Wählen", ChooseRecKey)
-Lbl(4, 24, 258, 126, "Not-Aus")
-edNotKey := Edt(4, 154, 259, 60, "F12", true)
-Btn(4, 220, 256, 100, 28, "Wählen", ChooseNotKey)
+Lbl(4, 104, 134, 126, "Makro abspielen")
+edRunKey := Edt(4, 234, 135, 60, "F1", true)
+Btn(4, 300, 132, 100, 28, "Wählen", ChooseRunKey)
+Lbl(4, 104, 170, 126, "Aufnahme")
+edRecKey := Edt(4, 234, 171, 60, "F3", true)
+Btn(4, 300, 168, 100, 28, "Wählen", ChooseRecKey)
+Lbl(4, 104, 206, 126, "Not-Aus")
+edNotKey := Edt(4, 234, 207, 60, "F12", true)
+Btn(4, 300, 204, 100, 28, "Wählen", ChooseNotKey)
 
-Lbl(4, 24, 298, 296, "ZEITSTEUERUNG", CMUTED, 20)
-Lbl(4, 24, 322, 130, "Erster Klick nach")
-edFirstDelay := Edt(4, 158, 323, 48, "2")
-Lbl(4, 212, 322, 40, "sec", CMUTED)
-Lbl(4, 24, 354, 130, "Stopp nach")
-edStopMin := Edt(4, 158, 355, 48, "")
-Lbl(4, 212, 354, 40, "min", CMUTED)
-Lbl(4, 24, 386, 130, "Start um (HH:MM)")
-edStartAt := Edt(4, 158, 387, 62, "")
-btnTop := Btn(4, 24, 424, 296, 26, "☐ Immer im Vordergrund", ToggleTop, CPANEL2)
-Toggle(4, "minimize", "Beim Start zum Icon verkleinern", 24, 456, 296, 26, true)
+Lbl(4, 104, 246, 296, "ZEITSTEUERUNG", CMUTED, 20)
+Lbl(4, 104, 270, 130, "Erster Klick nach")
+edFirstDelay := Edt(4, 238, 271, 48, "2")
+Lbl(4, 292, 270, 40, "sec", CMUTED)
+Lbl(4, 104, 302, 130, "Stopp nach")
+edStopMin := Edt(4, 238, 303, 48, "")
+Lbl(4, 292, 302, 40, "min", CMUTED)
+Lbl(4, 104, 334, 130, "Start um (HH:MM)")
+edStartAt := Edt(4, 238, 335, 62, "")
+btnTop := Btn(4, 104, 372, 296, 26, "☐ Immer im Vordergrund", ToggleTop, CPANEL2)
+Toggle(4, "minimize", "Beim Start zum Icon verkleinern", 104, 404, 296, 26, true)
 
 g.SetFont("s9 c" CTXT)
-Lbl(4, 352, 186, 296, "Eingabe-Modus (bei gebundenem Fenster)", CMUTED, 20)
-Choice(4, "inmode", ["Normal", "Hintergrund", "Kurz aktivieren"], 352, 208, 96, 28, "Hintergrund", 4)
-Lbl(4, 352, 250, 30, "Art", CMUTED, 24)
-Choice(4, "msgsend", ["Post", "Send"], 384, 248, 48, 26, "Post", 4)
-Lbl(4, 492, 250, 30, "Ziel", CMUTED, 24)
-Choice(4, "msgtarget", ["Fenster", "Element"], 524, 248, 58, 26, "Element", 4)
+Lbl(4, 432, 134, 296, "Eingabe-Modus (bei gebundenem Fenster)", CMUTED, 20)
+Choice(4, "inmode", ["Normal", "Hintergrund", "Kurz aktivieren"], 432, 156, 96, 28, "Hintergrund", 4)
+Lbl(4, 432, 198, 30, "Art", CMUTED, 24)
+Choice(4, "msgsend", ["Post", "Send"], 464, 196, 48, 26, "Post", 4)
+Lbl(4, 572, 198, 30, "Ziel", CMUTED, 24)
+Choice(4, "msgtarget", ["Fenster", "Element"], 604, 196, 58, 26, "Element", 4)
 g.SetFont("s10 c" CTXT)
-Lbl(4, 352, 288, 112, "Klick-Delay (ms)", CMUTED, 24)
-edBgDelay := Edt(4, 466, 289, 50, "30")
-Toggle(4, "keepact", "Aktiv halten", 524, 286, 124, 28, true)
-Lbl(4, 352, 330, 296, "FENSTER ZUORDNEN", CMUTED, 20)
-edGameExe := Edt(4, 352, 354, 196, "", false, false)
-Btn(4, 554, 352, 94, 28, "Von Inst.", GameExeFromSlot)
-Toggle(4, "autowin", "Automatisch zuordnen", 352, 390, 296, 28, false)
-Btn(4, 352, 426, 150, 28, "Jetzt zuordnen", AutoNow)
-Lbl(4, 352, 460, 296, "Prüft alle 2,5 s auf neue Fenster.", CMUTED, 20)
+Lbl(4, 432, 236, 112, "Klick-Delay (ms)", CMUTED, 24)
+edBgDelay := Edt(4, 546, 237, 50, "30")
+Toggle(4, "keepact", "Aktiv halten", 604, 234, 124, 28, true)
+Lbl(4, 432, 278, 296, "FENSTER ZUORDNEN", CMUTED, 20)
+edGameExe := Edt(4, 432, 302, 196, "", false, false)
+Btn(4, 634, 300, 94, 28, "Von Inst.", GameExeFromSlot)
+Toggle(4, "autowin", "Automatisch zuordnen", 432, 338, 296, 28, false)
+Btn(4, 432, 374, 150, 28, "Jetzt zuordnen", AutoNow)
+Lbl(4, 432, 408, 296, "Prüft alle 2,5 s auf neue Fenster.", CMUTED, 20)
 
-Toggle(4, "apause", "Auto-Pause aktiv", 680, 186, 296, 28, true)
-Lbl(4, 680, 224, 296, "Auslöser", CMUTED, 20)
+Toggle(4, "apause", "Auto-Pause aktiv", 760, 134, 296, 28, true)
+Lbl(4, 760, 172, 296, "Auslöser", CMUTED, 20)
 g.SetFont("s9 c" CTXT)
-Choice(4, "pmode", ["Tippen", "Chat (Enter)", "Beides"], 680, 246, 96, 28, "Beides", 4)
+Choice(4, "pmode", ["Tippen", "Chat (Enter)", "Beides"], 760, 194, 96, 28, "Beides", 4)
 g.SetFont("s10 c" CTXT)
-Lbl(4, 680, 290, 120, "Weiter nach (ms)")
-edPauseMs := Edt(4, 806, 291, 70, "2000")
-Lbl(4, 680, 324, 90, "Ausnahmen")
-edExc := Edt(4, 774, 325, 202, "", false, false)
-Btn(4, 680, 364, 170, 28, "Erkennung testen", TestTyping)
-Lbl(4, 680, 406, 296, "Tippen: pausiert bei jeder Taste", CMUTED, 20)
-Lbl(4, 680, 426, 296, "Chat (Enter): Enter = Pause", CMUTED, 20)
-Lbl(4, 680, 446, 296, "Beides: beides kombiniert", CMUTED, 20)
+Lbl(4, 760, 238, 120, "Weiter nach (ms)")
+edPauseMs := Edt(4, 886, 239, 70, "2000")
+Lbl(4, 760, 272, 90, "Ausnahmen")
+edExc := Edt(4, 854, 273, 202, "", false, false)
+Btn(4, 760, 312, 170, 28, "Erkennung testen", TestTyping)
+Lbl(4, 760, 354, 296, "Tippen: pausiert bei jeder Taste", CMUTED, 20)
+Lbl(4, 760, 374, 296, "Chat (Enter): Enter = Pause", CMUTED, 20)
+Lbl(4, 760, 394, 296, "Beides: beides kombiniert", CMUTED, 20)
 
 ; ============================================================================
 ; Seite 5: TASTEN & KLICKS (links Tasten, Mitte Maske, rechts Klickpunkte) - pro Instanz
@@ -1375,24 +1361,24 @@ Tile(778, 340, icSettings, "Einstellungen", "Tasten, Eingabe-Modus und Auto-Paus
 ; Seite 8: Start (Instanzen-Tabelle + Presets)
 ; ============================================================================
 n0 := pages[8].Length
-Frame(8, 12, 148, 1136, 190, "INSTANZEN")
+Frame(8, 12, 96, 1136, 190, "INSTANZEN")
 frBorder := pages[8][n0 + 1]
 frInner := pages[8][n0 + 2]
-Btn(8, 180, 152, 96, 26, "＋ Instanz", AddSlot)
-Btn(8, 282, 152, 96, 26, "－ Instanz", RemoveSlot)
-Btn(8, 560, 152, 32, 26, "▲", ScrollRows.Bind(-1), CPANEL2)
-Btn(8, 596, 152, 32, 26, "▼", ScrollRows.Bind(1), CPANEL2)
-lbRowsInfo := Lbl(8, 636, 152, 180, "", CMUTED, 26)
-Btn(8, 850, 152, 130, 26, "↻ Aktualisieren", RefreshWindows)
-Btn(8, 986, 152, 150, 26, "⚙ Auto-Zuordnen", AutoNow)
+Btn(8, 180, 100, 96, 26, "＋ Instanz", AddSlot)
+Btn(8, 282, 100, 96, 26, "－ Instanz", RemoveSlot)
+Btn(8, 560, 100, 32, 26, "▲", ScrollRows.Bind(-1), CPANEL2)
+Btn(8, 596, 100, 32, 26, "▼", ScrollRows.Bind(1), CPANEL2)
+lbRowsInfo := Lbl(8, 636, 100, 180, "", CMUTED, 26)
+Btn(8, 850, 100, 130, 26, "↻ Aktualisieren", RefreshWindows)
+Btn(8, 986, 100, 150, 26, "⚙ Auto-Zuordnen", AutoNow)
 g.SetFont("s9 c" CTXT)
 for hd in [[30, "Name ✎", 86], [120, "an", 44], [168, "Fenster", 200], [440, "Tasten", 128], [572, "Klicks", 128], [704, "Makro", 128], [836, "Stand", 130], [1024, "Start", 50], [1078, "Stopp", 50]]
-    Lbl(8, hd[1], 184, hd[3], hd[2], CMUTED, 18)
+    Lbl(8, hd[1], 132, hd[3], hd[2], CMUTED, 18)
 g.SetFont("s10 c" CTXT)
 mRows := []
 Loop MAXROWS {
     i := A_Index
-    y := 208 + (i - 1) * 44
+    y := 156 + (i - 1) * 44
     r := Map()
     bg := Reg(8, g.Add("Text", Format("x20 y{} w1110 h38 Background{}", y - 4, CROW)))
     mk := Reg(8, g.Add("Text", Format("x24 y{} w3 h24 Background{}", y + 3, CROW)))
@@ -1430,10 +1416,9 @@ Loop MAXROWS {
         c.rowN := i
     mRows.Push(r)
 }
-sbCtl := g.Add("Custom", "ClassScrollBar +0x1 x1134 y204 w12 h122")
+sbCtl := g.Add("Custom", "ClassScrollBar +0x1 x1134 y152 w12 h122")
 DarkCtl(sbCtl, "DarkMode_Explorer")
 Reg(8, sbCtl)
-
 
 ; ============================================================================
 ; Untere Leiste (immer sichtbar, schlank)
@@ -2481,11 +2466,9 @@ try WriteB64File(faceB64b, facePaths[2])
 try WriteB64File(faceB64c, facePaths[3])
 try WriteB64File(faceB64d, facePaths[4])
 try WriteB64File(faceB64e, facePaths[5])
-facePath := facePaths[1]
 mini := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x80000", "VendettaMini")   ; WS_EX_LAYERED: weiche Transparenz
 mini.MarginX := 0
 mini.MarginY := 0
-miniPic := ""
 MINIW := 104
 DllCall("LoadLibrary", "Str", "gdiplus", "Ptr")   ; GDI+ dauerhaft geladen lassen
 MINIH := 128
@@ -2511,16 +2494,6 @@ LoadSession()
 SelectSlot(1)
 UpdateProfileField()
 UpdateInfo()
-
-; Seiten-Inhalte 44 px nach oben (Kopfzeile ist schlanker geworden)
-for c in pages[4] {
-    c.GetPos(&px, &py)
-    c.Move(px + 80, py - 52)
-}
-for c in pages[8] {
-    c.GetPos(&px, &py)
-    c.Move(px, py - 52)
-}
 
 ; Erst jetzt anzeigen: alles ist fertig aufgebaut, nichts flackert mehr
 CaptureLayout()
@@ -4338,10 +4311,6 @@ SyncWinDD() {
 ; ============================================================================
 CaptureLayout() {
     global layoutReady
-    for c in presetCtrls {
-        c.GetPos(, &y)
-        c.baseY := y
-    }
     for c in bottomCtrls {
         c.GetPos(, &y)
         c.baseY := y
@@ -4370,8 +4339,6 @@ Relayout() {
     frBorder.Move(, , , 190 + delta)
     frInner.Move(, , , 186 + delta)
     sbCtl.Move(, , , nv * 44 - 14)
-    for c in presetCtrls
-        c.Move(, c.baseY + delta)
     for c in bottomCtrls
         c.Move(, c.baseY + extra)
     if nv != visRows {
@@ -4986,7 +4953,6 @@ InitPresets() {
     try DirCreate dir
     storePath := dir "\vendetta.dat"
     StoreLoad()
-    MigrateOldPresets()
     storeReady := true
     RefreshPresets()
 }
@@ -5403,32 +5369,6 @@ StoreSave() {
     try FileSetAttrib "+H", storePath
 }
 
-MigrateOldPresets() {
-    global sessionTxt
-    changed := false
-    for dir in [A_ScriptDir "\Presets", A_AppData "\Vendetta\Presets"] {
-        if !DirExist(dir)
-            continue
-        Loop Files, dir "\*.vpreset" {
-            nm := RegExReplace(A_LoopFileName, "i)\.vpreset$")
-            if nm != "" && !store.Has(nm) {
-                try {
-                    store[nm] := FileRead(A_LoopFileFullPath, "UTF-8")
-                    changed := true
-                }
-            }
-        }
-        if sessionTxt = "" && FileExist(dir "\_session.txt") {
-            try {
-                sessionTxt := FileRead(dir "\_session.txt", "UTF-8")
-                changed := true
-            }
-        }
-    }
-    if changed
-        StoreSave()
-}
-
 ; ============================================================================
 ; Mini-Icon
 ; ============================================================================
@@ -5711,11 +5651,9 @@ SetStepType(t, *) {
     SetTxt(stepTypeBtn, "  " t)
 }
 
-
 ; ============================================================================
 ; Updates ueber GitHub (Releases von UPDATE_REPO)
 ; ============================================================================
-
 
 ; fragt GitHub im Hintergrund nach der neuesten Version (blockiert die Oberflaeche nicht)
 CheckUpdate(manual := false, *) {
