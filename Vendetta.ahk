@@ -19,11 +19,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 1.1.0
+;@Ahk2Exe-SetVersion 1.1.1
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "1.1.0"
+APPVERSION := "1.1.1"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -160,6 +160,8 @@ profCtrls := []
 updTag := ""
 updUrl := ""
 updReq := ""
+updWay := "api"
+updWhy := ""
 updManual := false
 updT0 := 0
 markers := []
@@ -5737,7 +5739,7 @@ SetStepType(t, *) {
 
 ; fragt GitHub im Hintergrund nach der neuesten Version (blockiert die Oberflaeche nicht)
 CheckUpdate(manual := false, *) {
-    global updReq, updManual, updT0
+    global updReq, updManual, updT0, updWay, updWhy
     if UPDATES_PAUSED {
         if (manual = true)
             SetInfo("Updates sind zurzeit pausiert")
@@ -5746,6 +5748,7 @@ CheckUpdate(manual := false, *) {
     if IsObject(updReq)
         return
     updManual := (manual = true)
+    updWay := "api", updWhy := ""
     try {
         updReq := ComObject("WinHttp.WinHttpRequest.5.1")
         updReq.Open("GET", "https://api.github.com/repos/" UPDATE_REPO "/releases/latest", true)
@@ -5766,29 +5769,81 @@ CheckUpdate(manual := false, *) {
 
 UpdatePoll() {
     global updReq
-    done := false
+    done := false, failed := false
     try done := updReq.WaitForResponse(0)
+    catch
+        failed := true
+    if failed {
+        SetTimer(UpdatePoll, 0)
+        updReq := ""
+        UpdateFallback("keine Verbindung")
+        return
+    }
     if !done {
         if A_TickCount - updT0 > 15000 {
             SetTimer(UpdatePoll, 0)
             try updReq.Abort()
             updReq := ""
-            if updManual
-                SetInfo("Update-Prüfung: keine Antwort von GitHub")
+            UpdateFallback("keine Antwort")
         }
         return
     }
     SetTimer(UpdatePoll, 0)
-    status := 0, txt := ""
+    status := 0, txt := "", loc := "", left := ""
     try status := updReq.Status
     try txt := updReq.ResponseText
+    try loc := updReq.GetResponseHeader("Location")
+    try left := updReq.GetResponseHeader("X-RateLimit-Remaining")
     updReq := ""
-    if status != 200 {
-        if updManual
-            SetInfo(status = 404 ? "Noch keine Version auf GitHub veröffentlicht" : "Update-Prüfung fehlgeschlagen (" status ")")
+    if updWay = "web" {
+        ; Weiterleitung auf .../releases/tag/vX.Y.Z -> daraus die Version nehmen
+        if RegExMatch(loc, "/releases/tag/(v?\d+(?:\.\d+)+)$", &m)
+            UpdateFound('"tag_name":"' m[1] '","browser_download_url":"https://github.com/' UPDATE_REPO '/releases/download/' m[1] '/Vendetta.exe"', updManual)
+        else if updManual
+            SetInfo("Update-Prüfung fehlgeschlagen (" updWhy "; Web " status ")")
         return
     }
-    UpdateFound(txt, updManual)
+    if status = 200 {
+        UpdateFound(txt, updManual)
+        return
+    }
+    if status = 404 {
+        if updManual
+            SetInfo("Noch keine Version auf GitHub veröffentlicht")
+        return
+    }
+    why := status
+    if left = "0"
+        why .= ", Abfragelimit erreicht"
+    else if RegExMatch(txt, '"message"\s*:\s*"([^"]{1,60})', &m)
+        why .= ", " RegExReplace(m[1], "\d+\.\d+\.\d+\.\d+", "IP")
+    UpdateFallback(why)
+}
+
+; zweiter Weg ohne GitHub-API (die lehnt manchmal ab, z. B. 403): die Release-Seite leitet
+; auf die neueste Version weiter, mehr wird nicht gebraucht
+UpdateFallback(why) {
+    global updReq, updT0, updWay, updWhy
+    if updWay = "web" {
+        if updManual
+            SetInfo("Update-Prüfung fehlgeschlagen (" updWhy "; Web " why ")")
+        return
+    }
+    updWay := "web", updWhy := why
+    try {
+        updReq := ComObject("WinHttp.WinHttpRequest.5.1")
+        updReq.Open("HEAD", "https://github.com/" UPDATE_REPO "/releases/latest", true)
+        updReq.Option[6] := false            ; Weiterleitung nicht folgen, nur lesen
+        updReq.SetRequestHeader("User-Agent", "Vendetta-Updater")
+        updReq.Send()
+    } catch {
+        updReq := ""
+        if updManual
+            SetInfo("Update-Prüfung fehlgeschlagen (" why ")")
+        return
+    }
+    updT0 := A_TickCount
+    SetTimer(UpdatePoll, 200)
 }
 
 UpdateFound(txt, manual) {
