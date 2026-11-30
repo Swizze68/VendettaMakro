@@ -1,0 +1,66 @@
+# Baut Vendetta.exe auf GitHub und veroeffentlicht sie als Release.
+# Ausloeser: ein Tag wie "v1.0.1" (git tag v1.0.1 && git push --tags)
+name: Vendetta bauen
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: AutoHotkey v2 und Ahk2Exe holen
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          New-Item -ItemType Directory -Force tools | Out-Null
+          gh release download --repo AutoHotkey/AutoHotkey --pattern "AutoHotkey_2*.zip" --dir tools
+          gh release download --repo AutoHotkey/Ahk2Exe --pattern "Ahk2Exe*.zip" --dir tools
+          Get-ChildItem tools\*.zip | ForEach-Object { Expand-Archive $_.FullName -DestinationPath tools\ahk -Force }
+
+      - name: Versionsnummer einsetzen
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart('v','V')
+          $c = Get-Content Vendetta.ahk -Raw -Encoding utf8
+          $c = $c -replace 'APPVERSION := "[^"]*"', "APPVERSION := `"$ver`""
+          $c = $c -replace ';@Ahk2Exe-SetVersion .*', ";@Ahk2Exe-SetVersion $ver"
+          Set-Content Vendetta.ahk $c -Encoding utf8BOM -NoNewline
+          Write-Host "Version: $ver"
+
+      - name: Kompilieren
+        shell: pwsh
+        run: |
+          $base = (Get-ChildItem -Recurse tools\ahk -Filter AutoHotkey64.exe | Select-Object -First 1).FullName
+          $a2e  = (Get-ChildItem -Recurse tools\ahk -Filter Ahk2Exe.exe | Select-Object -First 1).FullName
+          Write-Host "Base: $base"
+          Write-Host "Ahk2Exe: $a2e"
+          $in  = Join-Path $PWD 'Vendetta.ahk'
+          $out = Join-Path $PWD 'Vendetta.exe'
+          $p = Start-Process -FilePath $a2e -ArgumentList "/in `"$in`" /out `"$out`" /base `"$base`" /silent verbose" -Wait -PassThru -NoNewWindow
+          Write-Host "Ahk2Exe Exit-Code: $($p.ExitCode)"
+          if (!(Test-Path $out)) { throw "Kompilieren fehlgeschlagen" }
+          Get-Item $out | Format-List Name, Length
+
+      - name: Als Release veroeffentlichen
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Vendetta.exe
+          name: Vendetta ${{ github.ref_name }}
+
+      - name: Exe als Build-Artefakt (manueller Lauf)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vendetta
+          path: Vendetta.exe
