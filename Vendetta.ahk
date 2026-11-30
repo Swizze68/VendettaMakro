@@ -17,11 +17,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 1.0.3
+;@Ahk2Exe-SetVersion 1.0.4
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "1.0.3"
+APPVERSION := "1.0.4"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 SendMode "Event"
 SetKeyDelay -1, -1
@@ -742,14 +742,14 @@ R8Z/Jw7+TwCiMg7c/47/Dh7/D7w4A9DuOi80AAAAAElFTkSuQmCC
 centerPath := A_Temp "\Vendetta_center_c.png"
 try WriteB64File(centerB64, centerPath)
 if FileExist(headPath)
-    try g.Add("Picture", "x14 y8 w30 h40", headPath)
-Lbl(0, 52, 10, 158, "VENDETTA", CACC, 36).SetFont("s17 bold")
+    try g.Add("Picture", "x14 y2 w30 h40", headPath)
+Lbl(0, 52, 4, 158, "VENDETTA", CACC, 36).SetFont("s17 bold")
 ; Versionsnummer (anklicken = jetzt nach Updates suchen)
-lbVersion := Btn(0, 212, 22, 70, 20, "v" APPVERSION, (*) => CheckUpdate(true), CBG, CMUTED)
+lbVersion := Btn(0, 212, 16, 70, 20, "v" APPVERSION, (*) => CheckUpdate(true), CBG, CMUTED)
 lbVersion.SetFont("s8")
 lbVersion.Opt("+Left")
 ; erscheint nur, wenn auf GitHub eine neuere Version liegt
-btnUpdate := Btn(0, 880, 12, 268, 30, "", DoUpdate, CSEL, "FFFFFF")
+btnUpdate := Btn(0, 880, 8, 268, 30, "", DoUpdate, CSEL, "FFFFFF")
 btnUpdate.SetFont("s9 bold")
 btnUpdate.Visible := false
 
