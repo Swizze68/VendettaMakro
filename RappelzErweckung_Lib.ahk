@@ -37,6 +37,9 @@
 class Erweckung {
     static IniPath   := ""
     static LogDir    := ""
+    static AppVersion := ""      ; nur fürs Skill-Log
+    static SkLog     := ""
+    static SkLogFor  := ""
     static Running   := false
     static StopReq   := false
     static CalActive := false
@@ -133,6 +136,8 @@ MaxWartezeit=4000
 MaxUnveraendert=3
 ; Abbruch, wenn so oft hintereinander gar keine Stats lesbar sind
 MaxUnlesbar=3
+; 1 = vorkommende Skills in Erweckung_Logs\Skill_Log.txt mitzählen (wird nie automatisch verschickt)
+SkillLog=1
 
 [Tasten]
 ; Hotkeys (AutoHotkey-Schreibweise: F8, ^F8 = Strg+F8, +F8 = Shift+F8)
@@ -636,12 +641,12 @@ AutoHoehe=800
                 list.Push({name: n, cls: cls, fold: this.FoldSkill(n)})
         }
         add("Slayer", "After Image", "Dark Binding", "Death's Respite", "Debilitating Blows", "Dusk Gaze", "Gloam Aura", "Hellstorm",
-            "Pact With Darkness", "Phase Blades", "Poison Mastery", "Shadowforged Plating", "Short Fuse", "Surge of Adrenaline",
+            "Pact With Darkness", "Phase Blades", "Poison Mastery", "Shadowforged Plating", "Short Fuse", "Surefooted", "Surge of Adrenaline",
             "Twilight Strike", "Unshakable")
         add("Assassin", "Apocalypse", "Blinding Dust", "Cloak of Shadow", "Crimson Turbulence", "Deadly Dancing", "Distortion of Rage",
             "Fatal Wave", "React", "Shadow Crash", "Shadow Rush", "Shadow Stab", "Shadow Wound", "Sonic Blade", "Sonic Cross")
         add("Assassin, Shadow Hunter", "Sudden Rush")
-        add("Strider", "Assassin Impact", "Bloody Blade", "Dark Spiralarrow", "Drain Arrow", "Oblivion", "Quick Pace", "Sleeping Dust")
+        add("Strider", "Assassin Impact", "Bloody Blade", "Dark Spiralarrow", "Drain Arrow", "Head Breaker", "Oblivion", "Quick Pace", "Sleeping Dust")
         add("Strider, Sorcerer", "Charge Stab", "Concentration", "Dark Strike")
         return list
     }
@@ -751,6 +756,309 @@ AutoHoehe=800
             if (Trim(n) != "")
                 out.Push(this.SkillName(RegExReplace(Trim(n), "i)^skill\s+")))
         return out.Length ? out : ""
+    }
+
+    ; ------------------------------------------------------------------ Skill-Log
+    ; Zählt mit, welche Skills beim Rollen vorkommen, damit fehlende Skills später in
+    ; Skills() ergänzt werden können. Die Datei ist zum Weitergeben gedacht und enthält
+    ; deshalb nur Skill, Klasse, Anzahl, Datum und Programmversion - keine Namen, keinen
+    ; Chat, keine Pfade. Sie wird nie von selbst verschickt. Abschaltbar: [Allgemein] SkillLog=0
+    static SkillLogPath() {
+        return this.LogDir "\Skill_Log.txt"
+    }
+
+    static SkillLogOn() {
+        return this.Ini("Allgemein", "SkillLog", "1") != "0"
+    }
+
+    ; ein Roll (oder Test: roll = false -> merkt sich den Skill, zählt ihn aber nicht)
+    static TrackSkills(texts, roll := true) {
+        if !this.SkillLogOn()
+            return
+        try this.TrackSkillsNow(texts, roll)      ; ein Fehler hier darf den Lauf nie stören
+    }
+
+    static TrackSkillsNow(texts, roll) {
+        seen := false, pairs := []
+        for text in texts {
+            if InStr(text, "§Ident")
+                seen := true
+            for p in this.SkillPairs(text)
+                pairs.Push(p)
+        }
+        if !seen
+            return
+        lg := this.SkillLogData()
+        today := FormatTime(, "yyyy-MM-dd")
+        if roll
+            lg.rolls++
+        if (lg.first = "")
+            lg.first := today
+        lg.last := today
+        if !pairs.Length {
+            if roll
+                lg.none++
+            this.SaveSkillLog(lg)
+            return
+        }
+        ; alle Lesungen eines Rolls meinen denselben Skill -> Mehrheit entscheidet
+        votes := Map(), best := "", bestN := 0
+        for p in pairs {
+            n := this.NearestSkill(p.name)
+            if (n.rel <= 0.28 || (n.rel <= 0.42 && n.gap >= 0.15)) {
+                votes[n.name] := votes.Get(n.name, 0) + 1
+                if (votes[n.name] > bestN)
+                    bestN := votes[n.name], best := n.name
+            }
+        }
+        e := best != "" ? this.SkillLogEntry(lg, best) : this.SkillLogUnknown(lg, pairs)
+        if roll
+            e.count++
+        if (e.first = "")
+            e.first := today
+        e.last := today
+        for p in pairs {
+            e.vars[p.name] := e.vars.Get(p.name, 0) + 1
+            if (p.cls != "")
+                e.cls[p.cls] := e.cls.Get(p.cls, 0) + 1
+        }
+        ; mindestens drei Lesungen, alle gleich, aber nicht der bekannte Name -> Verdacht
+        ; auf einen ähnlich heißenden neuen Skill ("Sonic Blast" statt "Sonic Blade")
+        if (roll && e.known && pairs.Length >= 3) {
+            k := this.FoldSkill(pairs[1].name), same := k != this.FoldSkill(e.name)
+            for p in pairs
+                same := same && this.FoldSkill(p.name) = k
+            if same
+                e.sus[pairs[1].name] := e.sus.Get(pairs[1].name, 0) + 1
+        }
+        this.SaveSkillLog(lg)
+    }
+
+    ; Skill-Zeilen einer Lesung mit der Klasse darüber; nur der Bereich über den Slots
+    static SkillPairs(text) {
+        out := [], inside := false, prev := ""
+        for line in StrSplit(text, "`n", "`r") {
+            if (SubStr(line, 1, 1) = "§") {
+                inside := InStr(line, "Ident") ? true : false, prev := ""
+                continue
+            }
+            if !inside
+                continue
+            if this.IsEmptySlot(line)
+                break
+            hit := this.SkillLines("§Ident`n" line)
+            if hit.Length {
+                name := Trim(SubStr(RegExReplace(hit[1], "[^\p{L}\d'’\-., :;•»*]"), 1, 40))
+                if (StrLen(this.FoldSkill(name)) >= 4)
+                    out.Push({name: name, cls: this.ClassName(prev)})
+            }
+            prev := line
+        }
+        return out
+    }
+
+    ; "Strkier, Soroerer:" -> "Strider, Sorcerer"; keine Klassenzeile -> ""
+    static ClassName(line) {
+        static known := ""
+        if !IsObject(known) {
+            known := Map()
+            for s in this.Skills()
+                for c in StrSplit(s.cls, ",", " ")
+                    known[c] := this.Fold(c)
+        }
+        line := RegExReplace(Trim(line), "^I\s+")
+        line := RegExReplace(line, "(?<=\p{L}),\s?v(?=\s|$)", "w")       ; "Shado,v Hunter"
+        ; Klassenzeile: nur Buchstaben, keine Zahl, endet auf ":" oder ähnlich
+        if (StrLen(line) > 50 || RegExMatch(line, "\d{2,}|\+"))
+            return ""
+        out := "", allKnown := true
+        for part in StrSplit(RegExReplace(line, "[,„;]", ","), ",") {
+            f := this.Fold(part)
+            if (StrLen(f) < 3)
+                continue
+            best := "", rel := 9
+            for c, cf in known {
+                r := this.Dist(f, cf) / Max(StrLen(f), StrLen(cf))
+                if (r < rel)
+                    rel := r, best := c
+            }
+            if (rel > 0.4)
+                allKnown := false, best := Trim(RegExReplace(part, "[^\p{L}' \-]"))
+            out .= (out = "" ? "" : ", ") best
+        }
+        if (!allKnown && !RegExMatch(line, "[:.•]\s*$"))
+            return ""
+        return out
+    }
+
+    static NewSkillEntry(name, known) {
+        return {name: name, known: known, count: 0, first: "", last: "", cls: Map(), vars: Map(), sus: Map()}
+    }
+
+    static SkillLogEntry(lg, name) {
+        for e in lg.list
+            if (e.known && e.name = name)
+                return e
+        lg.list.Push(e := this.NewSkillEntry(name, true))
+        return e
+    }
+
+    ; noch unbekannter Skill: zu einem ähnlichen Eintrag dazu oder neu anlegen
+    static SkillLogUnknown(lg, pairs) {
+        best := "", rel := 0.28
+        for e in lg.list {
+            if e.known
+                continue
+            for v in e.vars {
+                fv := this.FoldSkill(v)
+                for p in pairs {
+                    fp := this.FoldSkill(p.name)
+                    r := this.Dist(fp, fv) / Max(StrLen(fp), StrLen(fv), 1)
+                    if (r <= rel)
+                        rel := r, best := e
+                }
+            }
+        }
+        if IsObject(best)
+            return best
+        lg.list.Push(e := this.NewSkillEntry(pairs[1].name, false))
+        return e
+    }
+
+    ; häufigster Schlüssel einer Zähl-Map
+    static TopKey(m) {
+        top := "", n := 0
+        for k, c in m
+            if (c > n)
+                n := c, top := k
+        return top
+    }
+
+    ; "a=5; b=2", häufigste zuerst, höchstens 12
+    static JoinCounts(m) {
+        arr := []
+        for k, c in m
+            arr.Push({k: k, c: c})
+        out := "", used := 0
+        while (arr.Length && used < 12) {
+            bi := 1
+            for i, x in arr
+                if (x.c > arr[bi].c)
+                    bi := i
+            out .= (out = "" ? "" : " | ") arr[bi].k " = " arr[bi].c
+            arr.RemoveAt(bi), used++
+        }
+        return out
+    }
+
+    static SplitCounts(txt) {
+        m := Map()
+        for part in StrSplit(txt, " | ")
+            if RegExMatch(part, "^(.+) = (\d+)$", &q)
+                m[q[1]] := Integer(q[2])
+        return m
+    }
+
+    ; Zustand: NEU = nicht in Skills(), PRUEFEN = wird fast immer anders gelesen als der Name
+    ; (vielleicht ein ähnlich heißender neuer Skill), OK = bekannt
+    static SkillLogState(e) {
+        if !e.known
+            return "NEU"
+        ; OCR-Fehler streuen über viele Schreibweisen, ein ähnlich heißender neuer Skill
+        ; wird dagegen fast immer gleich gelesen
+        groups := Map(), all := 0
+        for v, c in e.vars {
+            k := this.FoldSkill(v)
+            groups[k] := groups.Get(k, 0) + c, all += c
+        }
+        top := this.TopKey(groups), s := this.TopKey(e.sus)
+        if (s != "" && e.sus[s] >= 2)
+            return "PRUEFEN"
+        return (all >= 3 && top != this.FoldSkill(e.name) && groups[top] >= all * 0.6) ? "PRUEFEN" : "OK"
+    }
+
+    ; Log laden (einmal je Programmlauf; Datei weg = leeres Log)
+    static SkillLogData() {
+        path := this.SkillLogPath()
+        if (IsObject(this.SkLog) && this.SkLogFor = path && FileExist(path))
+            return this.SkLog
+        lg := {rolls: 0, none: 0, first: "", last: "", list: []}
+        if FileExist(path)
+            for line in StrSplit(FileRead(path, "UTF-8"), "`n", "`r") {
+                f := StrSplit(line, "`t")
+                if (f.Length < 6)
+                    continue
+                if (f[1] = "@" && f.Length >= 6)
+                    lg.rolls := Integer(f[3]), lg.none := Integer(f[4]), lg.first := f[5], lg.last := f[6]
+                else if (f.Length >= 8 && (f[1] = "NEU" || f[1] = "PRUEFEN" || f[1] = "OK") && IsInteger(f[2])) {
+                    ; war unbekannt, steht inzwischen in der Skill-Liste -> zusammenführen
+                    known := f[1] != "NEU" || this.NearestSkill(f[4]).rel = 0
+                    e := known ? this.SkillLogEntry(lg, f[1] = "NEU" ? this.NearestSkill(f[4]).name : f[4]) : this.NewSkillEntry(f[4], false)
+                    if !known
+                        lg.list.Push(e)
+                    e.count += Integer(f[2])
+                    e.first := (e.first = "" || StrCompare(f[5], e.first) < 0) ? f[5] : e.first
+                    e.last := StrCompare(f[6], e.last) > 0 ? f[6] : e.last
+                    for k, c in this.SplitCounts(f[7])
+                        e.cls[k] := e.cls.Get(k, 0) + c
+                    for k, c in this.SplitCounts(f[8])
+                        e.vars[k] := e.vars.Get(k, 0) + c
+                    for k, c in this.SplitCounts(f.Length >= 9 ? f[9] : "")
+                        if (this.FoldSkill(k) != this.FoldSkill(e.name))
+                            e.sus[k] := e.sus.Get(k, 0) + c
+                }
+            }
+        this.SkLog := lg, this.SkLogFor := path
+        return lg
+    }
+
+    static SaveSkillLog(lg) {
+        groups := Map("NEU", [], "PRUEFEN", [], "OK", [])
+        for e in lg.list {
+            if !e.known
+                e.name := this.TopKey(e.vars)
+            g := groups[this.SkillLogState(e)], pos := g.Length + 1
+            for i, x in g
+                if (e.count > x.count) {
+                    pos := i
+                    break
+                }
+            g.InsertAt(pos, e)
+        }
+        out := "# Vendetta Skill-Log (Format 1)`r`n"
+            . "# Enthält nur Skills, Klassen, Anzahl, Datum und Programmversion. Wird nicht automatisch verschickt.`r`n"
+            . "# NEU = fehlt noch in Vendetta, PRUEFEN = Schreibweise weicht ab, OK = bekannt`r`n"
+            . "# Zeile @: Version, Rolls, davon ohne lesbaren Skill, erster Tag, letzter Tag`r`n"
+            . "# Status, Anzahl, Klasse, Skill, zuerst, zuletzt, Klassen-Lesarten, Skill-Lesarten, Verdacht (alle Lesungen eines Rolls einig), ähnlichster bekannter Skill`r`n"
+            . "@`t" this.AppVersion "`t" lg.rolls "`t" lg.none "`t" lg.first "`t" lg.last "`r`n"
+        for st in ["NEU", "PRUEFEN", "OK"]
+            for e in groups[st] {
+                near := ""
+                if (st = "NEU")
+                    n := this.NearestSkill(e.name), near := n.name " (" Round(n.rel * 100) "% anders)"
+                out .= st "`t" e.count "`t" this.TopKey(e.cls) "`t" e.name "`t" e.first "`t" e.last "`t"
+                    . this.JoinCounts(e.cls) "`t" this.JoinCounts(e.vars) "`t" this.JoinCounts(e.sus) "`t" near "`r`n"
+            }
+        DirCreate(this.LogDir)
+        ; erst daneben schreiben, dann austauschen: ein Absturz lässt nie eine halbe Datei zurück
+        path := this.SkillLogPath(), tmp := path ".tmp"
+        f := FileOpen(tmp, "w", "UTF-8")
+        f.Write(out), f.Close()
+        FileMove(tmp, path, 1)
+    }
+
+    ; {rolls, skills, neu, pruefen} für die Anzeige
+    static SkillLogInfo() {
+        r := {rolls: 0, skills: 0, neu: 0, pruefen: 0}
+        if !FileExist(this.SkillLogPath())
+            return r
+        lg := this.SkillLogData()
+        r.rolls := lg.rolls, r.skills := lg.list.Length
+        for e in lg.list {
+            st := this.SkillLogState(e)
+            r.neu += (st = "NEU"), r.pruefen += (st = "PRUEFEN")
+        }
+        return r
     }
 
     ; Text vor der Zahl, zusammengefaltet
@@ -1536,6 +1844,8 @@ AutoHoehe=800
                 prevText := text
 
                 texts := this.ReadMore(text, targets)
+                if (changed || !waitChg)
+                    this.TrackSkills(texts)
                 e := this.Evaluate(texts, targets)
                 entry := "[" A_Index "] " e.summary (e.ok ? "  -> TREFFER" : e.unsure ? "  -> UNKLAR, angehalten" : "  -> weiter") "`n"
                 for t in texts
@@ -1591,6 +1901,7 @@ AutoHoehe=800
             targets := this.ReadTargets()
             this.StopReq := false
             texts := this.ReadMore(text, targets)
+            this.TrackSkills(texts, false)
             e := this.Evaluate(texts, targets)
             if this.OnTest {
                 this.OnTest.Call(text, e.detail, e.ok)

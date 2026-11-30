@@ -19,11 +19,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 1.1.2
+;@Ahk2Exe-SetVersion 1.2.0
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "1.1.2"
+APPVERSION := "1.2.0"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -1414,7 +1414,8 @@ Frame(10, 588, 404, 560, 268, "STEUERUNG")
 Btn(10, 604, 440, 260, 34, "⌖  Kalibrieren", ErwAction.Bind("cal"))
 Btn(10, 872, 440, 260, 34, "✓  Punkt übernehmen", (*) => Erweckung.CalTake())
 Btn(10, 604, 482, 260, 34, "🔍  Test (Stats lesen)", ErwAction.Bind("test"))
-Btn(10, 872, 482, 260, 34, "📂  Log-Ordner", (*) => Erweckung.OpenLogs())
+Btn(10, 872, 482, 126, 34, "📂  Log-Ordner", (*) => Erweckung.OpenLogs())
+Btn(10, 1006, 482, 126, 34, "📜  Skill-Log", ErwSkillLogMenu)
 btnErwRun := Btn(10, 604, 524, 528, 40, "▶  ERWECKUNG STARTEN", ErwAction.Bind("run"), CACC)
 btnErwRun.SetFont("s11 bold")
 lbErwKeys := Lbl(10, 604, 572, 528, "", CMUTED, 22)
@@ -5936,6 +5937,7 @@ ErwInit() {
     Erweckung.OnStatus := ErwStatus
     Erweckung.OnDone := ErwDone
     Erweckung.OnBefore := ErwFlush
+    Erweckung.AppVersion := APPVERSION
     ; frühere Version wertete beide Abschnitte zusammen aus -> auf Identifikation festlegen
     if Erweckung.Sects().Length != 1
         Erweckung.SetArt("Identification")
@@ -6286,4 +6288,67 @@ ErwUndoClick(*) {
     ErwRemember()
     ErwApplySet(back)
     SetInfo("Vorherige Ziele wiederhergestellt")
+}
+
+; --- Skill-Log: welche Skills kamen vor? Datei zum Weitergeben an den Entwickler ---
+ErwSkillLogMenu(*) {
+    i := Erweckung.SkillLogInfo(), has := FileExist(Erweckung.SkillLogPath())
+    m := Menu()
+    head := has ? i.rolls " Rolls  ·  " i.skills " Skills  ·  " i.neu " neue" : "Noch nichts aufgezeichnet"
+    m.Add(head, (*) => 0)
+    m.Disable(head)
+    m.Add()
+    m.Add("📋  Datei kopieren (z. B. in Discord einfügen)", ErwSkillLogCopy)
+    m.Add("📂  Im Ordner zeigen", ErwSkillLogShow)
+    m.Add("👁  Ansehen", ErwSkillLogView)
+    m.Add()
+    m.Add("Skills aufzeichnen", ErwSkillLogToggle)
+    if Erweckung.SkillLogOn()
+        m.Check("Skills aufzeichnen")
+    m.Add("Zurücksetzen …", ErwSkillLogReset)
+    if !has
+        for it in ["📋  Datei kopieren (z. B. in Discord einfügen)", "📂  Im Ordner zeigen", "👁  Ansehen", "Zurücksetzen …"]
+            m.Disable(it)
+    m.Show()
+}
+
+; legt die Datei selbst (nicht den Text) in die Zwischenablage
+ErwSkillLogCopy(*) {
+    path := Erweckung.SkillLogPath()
+    bytes := (StrLen(path) + 2) * 2
+    h := DllCall("GlobalAlloc", "uint", 0x42, "uptr", 20 + bytes, "ptr")
+    p := DllCall("GlobalLock", "ptr", h, "ptr")
+    NumPut("uint", 20, p), NumPut("uint", 1, p, 16)          ; Beginn der Liste, Unicode
+    StrPut(path, p + 20, "UTF-16")
+    DllCall("GlobalUnlock", "ptr", h)
+    ok := DllCall("OpenClipboard", "ptr", A_ScriptHwnd)
+    if ok {
+        DllCall("EmptyClipboard")
+        ok := DllCall("SetClipboardData", "uint", 15, "ptr", h, "ptr")      ; CF_HDROP
+        DllCall("CloseClipboard")
+    }
+    if !ok
+        DllCall("GlobalFree", "ptr", h)
+    SetInfo(ok ? "Skill-Log kopiert – im Chat einfach mit Strg+V einfügen" : "Zwischenablage ist gerade belegt – bitte nochmal versuchen")
+}
+
+ErwSkillLogShow(*) {
+    Run('explorer.exe /select,"' Erweckung.SkillLogPath() '"')
+}
+
+ErwSkillLogView(*) {
+    Run('notepad.exe "' Erweckung.SkillLogPath() '"')
+}
+
+ErwSkillLogToggle(*) {
+    on := !Erweckung.SkillLogOn()
+    IniWrite(on ? 1 : 0, Erweckung.IniPath, "Allgemein", "SkillLog")
+    SetInfo(on ? "Skill-Log: Aufzeichnung an" : "Skill-Log: Aufzeichnung aus")
+}
+
+ErwSkillLogReset(*) {
+    if MsgBox("Skill-Log zurücksetzen?`n`nDie Datei kommt in den Papierkorb.", "Vendetta", "YesNo Icon?") != "Yes"
+        return
+    try FileRecycle(Erweckung.SkillLogPath())
+    SetInfo(FileExist(Erweckung.SkillLogPath()) ? "Skill-Log konnte nicht zurückgesetzt werden" : "Skill-Log zurückgesetzt")
 }
