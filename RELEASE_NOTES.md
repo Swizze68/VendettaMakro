@@ -1,5 +1,3 @@
-## Neu in 1.2.0
+## Neu in 1.2.1
 
-- **Skill-Log:** Vendetta zählt beim Rollen (Identifikation) mit, welche Skills vorkommen. Unter „Rappelz Erweckung“ → „Skill-Log“ lässt sich die Datei kopieren und z. B. in Discord weitergeben, damit fehlende Skills eingebaut werden können.
-- Die Datei enthält nur Skill, Klasse, Anzahl, Datum und Programmversion. Sie wird **nie automatisch verschickt**. Im selben Menü lässt sich die Aufzeichnung abschalten.
-- Zwei neue Skills: Surefooted (Slayer) und Head Breaker (Strider).
+- Rappelz Erweckung: Schalter **∞ Unbegrenzt** neben „Max. Versuche“. Rollt bis zum Treffer, bis die Steine leer sind oder bis zum Stopp. Lässt sich auch während eines Laufs umschalten.

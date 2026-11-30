@@ -19,11 +19,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 1.2.0
+;@Ahk2Exe-SetVersion 1.2.1
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "1.2.0"
+APPVERSION := "1.2.1"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -1399,16 +1399,18 @@ Lbl(10, 604, 312, 70, "Treffer", CMUTED, 28)
 Choice(10, "erwmode", ["alle", "mindestens"], 676, 312, 110, 28, "alle", 6)
 edErwMin := Edt(10, 912, 315, 44, "2")
 Lbl(10, 962, 312, 120, "Ziele", CMUTED, 28)
-Lbl(10, 604, 348, 116, "Max. Versuche", CMUTED, 28)
-edErwMax := Edt(10, 722, 351, 64, "100")
-Lbl(10, 802, 348, 140, "Warten vor Lesen", CMUTED, 28)
-edErwWait := Edt(10, 944, 351, 60, "600")
+Lbl(10, 604, 348, 100, "Max. Versuche", CMUTED, 28)
+edErwMax := Edt(10, 706, 351, 64, "100")
+Toggle(10, "erwinf", "∞  Unbegrenzt", 778, 348, 128, 28)
+Lbl(10, 922, 348, 116, "Warten vor Lesen", CMUTED, 28)
+edErwWait := Edt(10, 1040, 351, 56, "600")
 ; jede Eingabe merkt sich die Seite selbst (kurz nach dem Tippen)
 for c in [edErwSteps, edErwTargets, edErwMin, edErwMax, edErwWait]
     c.OnEvent("Change", ErwTouch)
 for c in groups["erwmode"]
     c.OnEvent("Click", ErwTouch)
-Lbl(10, 1010, 348, 40, "ms", CMUTED, 28)
+tg["erwinf"].OnEvent("Click", ErwInfClick)
+Lbl(10, 1102, 348, 30, "ms", CMUTED, 28)
 
 Frame(10, 588, 404, 560, 268, "STEUERUNG")
 Btn(10, 604, 440, 260, 34, "⌖  Kalibrieren", ErwAction.Bind("cal"))
@@ -5962,17 +5964,34 @@ ErwLoadUI(*) {
     edErwMin.Value := Erweckung.Ini("Ziele", "MindestTreffer", "2")
     edErwMax.Value := Erweckung.Ini("Allgemein", "MaxVersuche", "100")
     edErwWait.Value := Erweckung.Ini("Allgemein", "WartenVorLesen", "600")
+    SetToggle("erwinf", Erweckung.Unlimited())
+    ErwShowInf()
     SetTimer(ErwAutoSave, 0)
     erwSaved := ErwSnap()
 }
 
 ; alle Felder der Seite als ein Text – Vergleich mit dem zuletzt geladenen/gespeicherten Stand
 ErwSnap() {
-    return edErwSteps.Value "|" edErwTargets.Value "|" edErwMin.Value "|" edErwMax.Value "|" edErwWait.Value "|" sel["erwmode"]
+    return edErwSteps.Value "|" edErwTargets.Value "|" edErwMin.Value "|" edErwMax.Value "|" edErwWait.Value "|" sel["erwmode"] "|" (sel["erwinf"] ? 1 : 0)
 }
 
 ErwIsDirty() {
     return IsSet(erwSaved) && ErwSnap() !== erwSaved
+}
+
+; Unbegrenzt an/aus: gilt sofort, auch während eines Laufs
+ErwInfClick(*) {
+    ErwShowInf()
+    IniWrite(sel["erwinf"] ? 1 : 0, Erweckung.IniPath, "Allgemein", "Unbegrenzt")
+    ErwAutoSave()
+    SetInfo(sel["erwinf"] ? "Unbegrenzt: rollt bis zum Treffer, bis die Steine leer sind oder du stoppst"
+        : "Unbegrenzt aus  ·  Max. Versuche: " Erweckung.Ini("Allgemein", "MaxVersuche"))
+}
+
+; bei "Unbegrenzt" ist die Zahl ohne Wirkung -> ausgegraut, bleibt aber gemerkt
+ErwShowInf() {
+    edErwMax.Opt(sel["erwinf"] ? "+ReadOnly" : "-ReadOnly")
+    edErwMax.SetFont("c" (sel["erwinf"] ? COFF : CTXT))
 }
 
 ; Eingabe geändert -> 0,4 s nach dem letzten Tippen speichern
@@ -5985,7 +6004,7 @@ ErwAutoSave() {
     if !ErwIsDirty()
         return
     if ErwSave(true, true)
-        SetInfo("Automatisch gespeichert  ·  Max. Versuche: " Erweckung.Ini("Allgemein", "MaxVersuche"))
+        SetInfo("Automatisch gespeichert  ·  Max. Versuche: " (Erweckung.Unlimited() ? "unbegrenzt" : Erweckung.Ini("Allgemein", "MaxVersuche")))
 }
 
 ; vor Start/Test per Taste: offene Eingaben speichern, bei Fehlern melden und nicht starten
@@ -6007,6 +6026,7 @@ ErwSave(silent := false, quiet := false) {
     SetTimer(ErwAutoSave, 0)
     ; Zahlen und Modus immer sichern, auch wenn unten gerade eine Zeile unfertig ist
     IniWrite(sel["erwmode"], Erweckung.IniPath, "Ziele", "Modus")
+    IniWrite(sel["erwinf"] ? 1 : 0, Erweckung.IniPath, "Allgemein", "Unbegrenzt")
     ErwSaveNum(edErwMin, "Ziele", "MindestTreffer", 1)
     ErwSaveNum(edErwMax, "Allgemein", "MaxVersuche", 1)
     ErwSaveNum(edErwWait, "Allgemein", "WartenVorLesen", 0)

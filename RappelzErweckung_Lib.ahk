@@ -111,6 +111,10 @@ class Erweckung {
         return keys
     }
 
+    static Unlimited() {
+        return this.Ini("Allgemein", "Unbegrenzt", "0") = "1"
+    }
+
     static Before() {
         return this.OnBefore ? this.OnBefore.Call() : true
     }
@@ -126,6 +130,8 @@ class Erweckung {
 [Allgemein]
 ; Wie oft maximal erweckt wird
 MaxVersuche=100
+; 1 = ohne Obergrenze rollen (MaxVersuche wird dann ignoriert)
+Unbegrenzt=0
 ; Wartezeit in ms nach dem Ablauf, bevor die Stats das erste Mal gelesen werden
 WartenVorLesen=300
 ; 1 = nach dem Erwecken so lange scannen, bis sich die Werte geändert haben
@@ -1789,12 +1795,16 @@ AutoHoehe=800
             if waitChg
                 try prevText := this.ReadStats()
 
-            loop maxTries {
+            loop {
+                ; "Unbegrenzt" wird laufend gelesen, lässt sich also auch mitten im Lauf umschalten
+                unlimited := this.Unlimited()
+                if (A_Index > maxTries && !unlimited)
+                    break
                 if this.StopReq {
                     result := "Gestoppt nach " (A_Index - 1) " Versuchen."
                     break
                 }
-                this.Status("Erweckung " A_Index " / " maxTries)
+                this.Status("Erweckung " A_Index " / " (unlimited ? "∞" : maxTries))
                 this.RunSteps(steps)
                 if this.StopReq {
                     result := "Gestoppt bei Versuch " A_Index "."
