@@ -426,7 +426,7 @@ AutoHoehe=800
         this.Test()
     }
 
-    ; ------------------------------------------------------------------ Stats & Vorgaben (DE/EN)
+    ; ------------------------------------------------------------------ Stats (DE/EN)
     ; Alle bekannten Rappelz-Stats. en = Name im englischen Tooltip, de = deutscher Name,
     ; more = weitere Schreibweisen, val = Richtwert bzw. [Identifikation, Erweckung] ("" = unbekannt).
     ; Ein Ziel darf jede dieser Schreibweisen benutzen, gesucht wird immer nach allen.
@@ -590,60 +590,6 @@ AutoHoehe=800
         return (must || possible < need) ? msg : ""
     }
 
-    ; fertige Vorgaben je Art: Name, Modus, Mindesttreffer, Ziele ("!" = Pflicht, zählt immer).
-    ; Die Zahlen sind Richtwerte aus den bisherigen Logs.
-    static Presets(art) {
-        T(txt) {
-            out := []
-            for part in StrSplit(txt, ";", " ") {
-                RegExMatch(part, "^(!?)(.+?)\s*(>=|<=|=)\s*(.+)$", &m)
-                out.Push(m[1] this.StatTarget(this.StatOf(m[2]), m[3], m[4]))
-            }
-            return out
-        }
-        P(cat, name, min, txt) => {cat: cat, name: name, mode: min ? "mindestens" : "alle", min: min ? min : 2, targets: T(txt)}
-        a := "Kritisch / Critical", b := "Klassen / Classes", c := "Tempo / Speed", d := "Slots"
-        if (art = "Awakened")
-            return [
-                P(a, "Krit. Kraft 15+  ·  Crit Power 15+", 0, "Critical Power >= 15"),
-                P(a, "Krit. Kraft 18+  ·  Crit Power 18+", 0, "Critical Power >= 18"),
-                P(a, "Krit. Kraft 20+  ·  Crit Power 20+", 0, "Critical Power >= 20"),
-                P(a, "Krit. Rate 4+  ·  Crit Rate 4+", 0, "Critical Rate >= 4"),
-                P(a, "Krit. Kraft 15+ und Krit. Rate 4+  ·  Crit Power 15+ & Crit Rate 4+", 0, "Critical Power >= 15; Critical Rate >= 4"),
-                P(a, "Krit. Kraft 15+ oder Krit. Rate 4+  ·  Crit Power 15+ or Crit Rate 4+", 1, "Critical Power >= 15; Critical Rate >= 4"),
-                P(a, "Krit. Kraft 15+ und Angriffstempo 12+  ·  Crit Power 15+ & Atk Spd 12+", 0, "Critical Power >= 15; Atk Spd >= 12"),
-                P(b, "Nahkampf: 2 von 4  ·  Melee: 2 of 4", 2, "Critical Power >= 15; Critical Rate >= 4; Strength >= 30; Atk Spd >= 12"),
-                P(b, "Schütze: 2 von 5  ·  Ranger: 2 of 5", 2, "Critical Power >= 15; Critical Rate >= 4; Dexterity >= 30; Accuracy >= 40; Atk Spd >= 12"),
-                P(b, "Assassine: 2 von 5  ·  Assassin: 2 of 5", 2, "Critical Power >= 15; Critical Rate >= 4; Agility >= 30; Atk Spd >= 12; Mov Spd >= 10"),
-                P(b, "Magier: 2 von 3  ·  Mage: 2 of 3", 2, "Critical Power >= 15; Int. >= 30; M. Acc >= 40"),
-                P(b, "Priester: 2 von 3  ·  Priest: 2 of 3", 2, "Wisdom >= 30; Magic Resist >= 12; M. Acc >= 40"),
-                P(b, "Tank: 2 von 3  ·  Tank: 2 of 3", 2, "Vitality >= 30; Magic Resist >= 12; Agility >= 30"),
-                P(c, "Angriffstempo 12+  ·  Atk Spd 12+", 0, "Atk Spd >= 12"),
-                P(c, "Lauftempo 10+  ·  Mov Spd 10+", 0, "Mov Spd >= 10"),
-                P(c, "Angriffstempo 12+ und Lauftempo 10+  ·  Atk Spd 12+ & Mov Spd 10+", 0, "Atk Spd >= 12; Mov Spd >= 10")
-            ]
-        return [
-            P(a, "Krit. Kraft 8+ und 4 Slots  ·  Crit Power 8+ & 4 slots", 0, "Critical Power >= 8; Slots >= 4"),
-            P(a, "Krit. Kraft 9+ und 4 Slots  ·  Crit Power 9+ & 4 slots", 0, "Critical Power >= 9; Slots >= 4"),
-            P(a, "Krit. Kraft 10+ und 4 Slots  ·  Crit Power 10+ & 4 slots", 0, "Critical Power >= 10; Slots >= 4"),
-            P(a, "Krit. Kraft 11 (Maximum) und 4 Slots  ·  Crit Power 11 (max) & 4 slots", 0, "Critical Power >= 11; Slots >= 4"),
-            P(a, "Krit. Kraft 8+ (Slots egal)  ·  Crit Power 8+ (any slots)", 0, "Critical Power >= 8"),
-            P(a, "Krit. Rate 5+ und 4 Slots  ·  Crit Rate 5+ & 4 slots", 0, "Critical Rate >= 5; Slots >= 4"),
-            P(a, "Krit. Kraft 5+, Krit. Rate 5+ und 4 Slots  ·  Crit Power 5+, Crit Rate 5+ & 4 slots", 0, "Critical Power >= 5; Critical Rate >= 5; Slots >= 4"),
-            P(a, "Krit. Kraft 8+ oder Krit. Rate 6+, 4 Slots  ·  Crit Power 8+ or Crit Rate 6+, 4 slots", 1, "!Slots >= 4; Critical Power >= 8; Critical Rate >= 6"),
-            P(b, "Nahkampf: 2 von 5, 4 Slots  ·  Melee: 2 of 5, 4 slots", 2, "!Slots >= 4; Critical Power >= 5; Critical Rate >= 5; Strength >= 28; P. Atk >= 250; Atk Spd >= 8"),
-            P(b, "Schütze: 2 von 5, 4 Slots  ·  Ranger: 2 of 5, 4 slots", 2, "!Slots >= 4; Critical Power >= 5; Critical Rate >= 5; Dexterity >= 28; Accuracy >= 200; Atk Spd >= 8"),
-            P(b, "Assassine: 2 von 5, 4 Slots  ·  Assassin: 2 of 5, 4 slots", 2, "!Slots >= 4; Critical Power >= 5; Critical Rate >= 5; P. Atk >= 250; P. Ignore >= 400; Atk Spd >= 8"),
-            P(b, "Magier: 2 von 5, 4 Slots  ·  Mage: 2 of 5, 4 slots", 2, "!Slots >= 4; M. Atk >= 160; Cast Spd >= 7; Int. >= 28; M. Acc >= 190; Critical Power >= 5"),
-            P(b, "Priester: 2 von 4, 4 Slots  ·  Priest: 2 of 4, 4 slots", 2, "!Slots >= 4; Wisdom >= 28; Cast Spd >= 7; M. Atk >= 160; M. Def >= 95"),
-            P(b, "Tank: 2 von 4, 4 Slots  ·  Tank: 2 of 4, 4 slots", 2, "!Slots >= 4; Vitality >= 28; P. Def >= 130; M. Def >= 95; Agility >= 28"),
-            P(c, "Angriffstempo 8+ und 4 Slots  ·  Atk Spd 8+ & 4 slots", 0, "Atk Spd >= 8; Slots >= 4"),
-            P(c, "Zaubertempo 8+ und 4 Slots  ·  Cast Spd 8+ & 4 slots", 0, "Cast Spd >= 8; Slots >= 4"),
-            P(c, "Angriffs- und Zaubertempo 7+  ·  Atk & Cast Spd 7+", 0, "Atk Spd >= 7; Cast Spd >= 7"),
-            P(d, "Nur 4 leere Slots  ·  4 empty slots only", 0, "Slots >= 4")
-        ]
-    }
-
     ; gespeicherte Ziel-Sätze:  Name=Modus[@Art];;Mindesttreffer;;Ziel;;Ziel
     static ParseSet(name, v) {
         f := StrSplit(v, ";;")
@@ -661,26 +607,6 @@ AutoHoehe=800
         IniWrite(v, this.IniPath, section, key)
     }
 
-    ; eigene Vorgaben dieser Art in [Vorgaben] (ältere ohne Art erscheinen bei beiden)
-    static OwnPresets(art := "") {
-        out := []
-        for line in StrSplit(IniRead(this.IniPath, "Vorgaben", , ""), "`n", "`r") {
-            p := InStr(line, "=")
-            s := p ? this.ParseSet(SubStr(line, 1, p - 1), SubStr(line, p + 1)) : ""
-            if (IsObject(s) && (art = "" || s.art = "" || s.art = art))
-                out.Push(s)
-        }
-        return out
-    }
-
-    static SaveOwnPreset(name, mode, art, min, targets) {
-        this.WriteSet("Vorgaben", name, mode, art, min, targets)
-    }
-
-    static DeleteOwnPreset(name) {
-        IniDelete(this.IniPath, "Vorgaben", name)
-    }
-
     ; zuletzt benutzte Ziele je Art in [Arten], damit jede Art ihre eigenen behält
     static SaveArtTargets(art, mode, min, targets) {
         this.WriteSet("Arten", art, mode, art, min, targets)
@@ -688,7 +614,12 @@ AutoHoehe=800
 
     static ArtTargets(art) {
         s := this.ParseSet("", IniRead(this.IniPath, "Arten", art, ""))
-        return (IsObject(s) && s.targets.Length) ? s : this.Presets(art)[1]
+        if (IsObject(s) && s.targets.Length)
+            return s
+        ; noch nichts gespeichert -> Startwerte dieser Art
+        cp := this.StatOf("Critical Power")
+        return {mode: "alle", min: 2, targets: art = "Awakened" ? [this.StatTarget(cp, ">=", 15)]
+            : [this.StatTarget(cp, ">=", 8), this.StatTarget(this.StatOf("Slots"), ">=", 4)]}
     }
 
     ; ------------------------------------------------------------------ Skills

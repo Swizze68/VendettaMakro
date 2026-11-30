@@ -19,11 +19,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 1.1.1
+;@Ahk2Exe-SetVersion 1.1.2
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "1.1.1"
+APPVERSION := "1.1.2"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -1392,9 +1392,8 @@ edErwVal := Edt(10, 960, 151, 60, "8")
 Btn(10, 1026, 148, 106, 28, "＋ Hinzufügen", ErwAddTarget)
 edErwTargets := Reg(10, g.Add("Edit", Format("x604 y182 w528 h86 Multi WantReturn -Wrap VScroll -E0x200 c{} Background{}", CTXT, CEDIT)))
 DarkCtl(edErwTargets, "DarkMode_Explorer")
-Btn(10, 604, 274, 240, 30, "📚  Vorgaben / Presets  ▾", ErwPresetMenu, CSEL, "FFFFFF")
-Btn(10, 850, 274, 168, 30, "💾  Als Vorgabe sichern", ErwPresetSave)
-Btn(10, 1024, 274, 108, 30, "✖  Leeren", ErwClearTargets, , CREDTXT)
+Btn(10, 604, 274, 260, 30, "↶  Rückgängig", ErwUndoClick)
+Btn(10, 872, 274, 260, 30, "✖  Leeren", ErwClearTargets, , CREDTXT)
 ErwSetStat(Erweckung.StatOf("Critical Power"))
 Lbl(10, 604, 312, 70, "Treffer", CMUTED, 28)
 Choice(10, "erwmode", ["alle", "mindestens"], 676, 312, 110, 28, "alle", 6)
@@ -6110,14 +6109,14 @@ ErwArtSwitch(art) {
     if lines.Length
         Erweckung.SaveArtTargets(erwArt, sel["erwmode"], edErwMin.Value, lines)
     erwArt := art, erwUndo := ""
-    ErwApplyPreset(Erweckung.ArtTargets(art), true)
+    ErwApplySet(Erweckung.ArtTargets(art))
     ErwShowArt()
     ErwSetStat(Erweckung.StatOf("Critical Power"))
     SetInfo(art = "Awakened" ? "Erweckung: nur [Awakened Bonus] wird gelesen, keine Slots"
         : "Identifikation: nur [Effect of Identification] wird gelesen, Krit. Kraft höchstens 11, bis 4 Slots")
 }
 
-; --- Zielwerte-Baukasten und Vorgaben (Stats und Vorgaben stehen in der Lib) ---
+; --- Zielwerte-Baukasten (Stats und Skills stehen in der Lib) ---
 ErwSetStat(s, *) {
     global erwStat := s
     SetTxt(btnErwStat, "  " s.de "  ·  " s.en)
@@ -6256,79 +6255,35 @@ ErwAddTarget(*) {
         SetInfo((done ? "Ziel geändert: " : "Ziel hinzugefügt: ") erwStat.de " " btnErwOp.Text " " val)
 }
 
-; Stand vor der letzten Änderung, für "Rückgängig" im Vorgaben-Menü
+; Stand vor der letzten Änderung, für den Knopf „Rückgängig“
 ErwRemember() {
-    global erwUndo := {name: "", mode: sel["erwmode"], min: edErwMin.Value, targets: ErwTargetLines()}
+    global erwUndo := {mode: sel["erwmode"], min: edErwMin.Value, targets: ErwTargetLines()}
 }
 
 ErwClearTargets(*) {
-    ErwRemember()
+    if ErwTargetLines().Length       ; doppeltes Leeren darf den gemerkten Stand nicht überschreiben
+        ErwRemember()
     edErwTargets.Value := ""
-    SetInfo("Ziele geleert – zurückholen über Vorgaben → Rückgängig")
+    SetInfo("Ziele geleert – zurückholen mit „Rückgängig“")
 }
 
-ErwApplyPreset(p, undo := false, *) {
-    if !undo
-        ErwRemember()
+; Ziele, Modus und Mindesttreffer auf einmal setzen
+ErwApplySet(p) {
     ErwSetLines(p.targets)
     ChoiceClick("erwmode", p.mode = "mindestens" ? "mindestens" : "alle")
     edErwMin.Value := p.min
-    if p.targets.Length && ErwSave(true)
-        SetInfo(p.name = "" ? "Vorherige Ziele wiederhergestellt" : "Vorgabe geladen: " p.name)
+    return p.targets.Length && ErwSave(true)
 }
 
-ErwPresetMenu(*) {
-    m := Menu(), subs := Map()
-    for p in Erweckung.Presets(erwArt) {
-        if !subs.Has(p.cat) {
-            subs[p.cat] := Menu()
-            m.Add(StrReplace(p.cat, "&", "&&"), subs[p.cat])
-        }
-        subs[p.cat].Add(StrReplace(p.name, "&", "&&"), ErwApplyPreset.Bind(p, false))
-    }
-    own := Erweckung.OwnPresets(erwArt)
-    if own.Length {
-        mine := Menu(), del := Menu()
-        for p in own {
-            mine.Add(StrReplace(p.name, "&", "&&"), ErwApplyPreset.Bind(p, false))
-            del.Add(StrReplace(p.name, "&", "&&"), ErwPresetDelete.Bind(p.name))
-        }
-        m.Add()
-        m.Add("Eigene / My presets", mine)
-        m.Add("Eigene löschen / Delete", del)
-    }
-    m.Add()
-    m.Add("💾  Aktuelle Ziele sichern … / Save", ErwPresetSave)
-    if IsSet(erwUndo) && IsObject(erwUndo)
-        m.Add("↶  Rückgängig / Undo", ErwApplyPreset.Bind(erwUndo, true))
-    m.Show()
-}
-
-ErwPresetSave(*) {
-    arr := ErwTargetLines()
-    if !arr.Length {
-        SetInfo("Es sind noch keine Ziele eingetragen.")
+; letzte Änderung zurücknehmen; nochmal klicken stellt sie wieder her
+ErwUndoClick(*) {
+    global erwUndo
+    if !(IsSet(erwUndo) && IsObject(erwUndo)) {
+        SetInfo("Es gibt nichts rückgängig zu machen.")
         return
     }
-    if !ErwSave(true)
-        return
-    r := InputBox("Name für die Vorgabe:", "Vorgabe sichern", "w320 h130")
-    if r.Result != "OK"
-        return
-    ; Zeichen entfernen, die in der .ini stören
-    name := Trim(RegExReplace(r.Value, "[=\[\];\r\n]"))
-    if name = ""
-        return
-    for p in Erweckung.OwnPresets()
-        if p.name = name && MsgBox("Die Vorgabe gibt es schon. Überschreiben?", "Vendetta", "YesNo Icon?") != "Yes"
-            return
-    Erweckung.SaveOwnPreset(name, sel["erwmode"], erwArt, edErwMin.Value, arr)
-    SetInfo("Vorgabe gesichert: " name)
-}
-
-ErwPresetDelete(name, *) {
-    if MsgBox("Vorgabe „" name "“ löschen?", "Vendetta", "YesNo Icon?") != "Yes"
-        return
-    Erweckung.DeleteOwnPreset(name)
-    SetInfo("Vorgabe gelöscht: " name)
+    back := erwUndo
+    ErwRemember()
+    ErwApplySet(back)
+    SetInfo("Vorherige Ziele wiederhergestellt")
 }
