@@ -17,11 +17,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 1.0.2
+;@Ahk2Exe-SetVersion 1.0.3
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "1.0.2"
+APPVERSION := "1.0.3"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 SendMode "Event"
 SetKeyDelay -1, -1
@@ -2508,6 +2508,7 @@ try {
         WinRestore("ahk_id " g.Hwnd)
 }
 g.Show("w1160 h756")
+DarkTitle(g.Hwnd)          ; nach dem Anzeigen nochmal (Titelleiste ohne Icon/Text)
 Relayout()
 DllCall("SendMessage", "Ptr", g.Hwnd, "UInt", 0x127, "Ptr", 0x30001, "Ptr", 0)   ; Fokusrahmen aus
 
@@ -2609,6 +2610,11 @@ DarkTitle(hwnd) {
     v := 1
     try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "Int", 20, "Int*", &v, "Int", 4)
     try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "Int", 19, "Int*", &v, "Int", 4)
+    ; Titelleiste ohne Icon und ohne Text (steht schon gross in der Kopfzeile);
+    ; der Fenstername bleibt fuer Taskleiste und Alt+Tab erhalten
+    opt := Buffer(8, 0)
+    NumPut("UInt", 3, "UInt", 3, opt)        ; WTNCA_NODRAWCAPTION | WTNCA_NODRAWICON
+    try DllCall("uxtheme\SetWindowThemeAttribute", "Ptr", hwnd, "Int", 1, "Ptr", opt, "UInt", 8)
 }
 
 SetTxt(c, txt) {
