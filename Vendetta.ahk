@@ -20,11 +20,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 1.6.1
+;@Ahk2Exe-SetVersion 1.6.3
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "1.6.1"
+APPVERSION := "1.6.3"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -1368,15 +1368,23 @@ Tile(12, 478, icMacro, "Rappelz Erweckung", "Stats automatisch erwecken bis zum 
 ; Seite 10: RAPPELZ ERWECKUNG (Logik steckt in RappelzErweckung_Lib.ahk)
 ; ============================================================================
 pages.Push([])
-Frame(10, 12, 96, 560, 576, "ABLAUF")
+Frame(10, 12, 96, 560, 236, "ABLAUF")
 Lbl(10, 28, 126, 528, "Ein Schritt pro Zeile:", CMUTED, 20)
 Lbl(10, 28, 146, 528, "drag VON NACH · click P · rclick P · dclick P · hover P · key TASTE · wait MS", CMUTED, 20)
-edErwSteps := Reg(10, g.Add("Edit", Format("x28 y172 w528 h416 Multi WantReturn -Wrap -E0x200 c{} Background{}", CTXT, CEDIT)))
-DarkCtl(edErwSteps)
-Btn(10, 28, 600, 170, 32, "💾  Speichern", (*) => ErwSave())
-Btn(10, 206, 600, 170, 32, "↺  Neu laden", ErwLoadUI)
-Btn(10, 384, 600, 172, 32, "⚙  .ini öffnen", (*) => Erweckung.OpenSettings())
-Btn(10, 28, 638, 528, 30, "📋  Vorlage: Enhance-Fenster (Enhance klicken + Tooltip lesen)", ErwTemplate)
+edErwSteps := Reg(10, g.Add("Edit", Format("x28 y172 w528 h84 Multi WantReturn -Wrap VScroll -E0x200 c{} Background{}", CTXT, CEDIT)))
+DarkCtl(edErwSteps, "DarkMode_Explorer")
+Btn(10, 28, 262, 170, 28, "💾  Speichern", (*) => ErwSave())
+Btn(10, 206, 262, 170, 28, "↺  Neu laden", ErwLoadUI)
+Btn(10, 384, 262, 172, 28, "⚙  .ini öffnen", (*) => Erweckung.OpenSettings())
+Btn(10, 28, 296, 528, 28, "📋  Vorlage: Enhance-Fenster (Enhance klicken + Tooltip lesen)", ErwTemplate)
+
+Frame(10, 12, 344, 560, 328, "LOG")
+Btn(10, 382, 352, 84, 24, "Kopieren", ErwLogCopy)
+Btn(10, 472, 352, 84, 24, "Leeren", ErwLogClear, , CREDTXT)
+edErwLog := Reg(10, g.Add("Edit", Format("x28 y384 w528 h276 Multi ReadOnly VScroll -E0x200 c{} Background{}", CTXT, CEDIT)))
+edErwLog.SetFont("s9")
+DarkCtl(edErwLog, "DarkMode_Explorer")
+DllCall("SendMessage", "ptr", edErwLog.Hwnd, "uint", 0xC5, "ptr", 0x7FFFFFFE, "ptr", 0)      ; keine Längenbegrenzung
 
 Frame(10, 588, 96, 560, 296)
 Lbl(10, 602, 101, 90, "ZIELWERTE", "FFFFFF", 22).SetFont("s10 bold")
@@ -1384,36 +1392,50 @@ Choice(10, "erwart", ["Erweckung (Awakened)", "Identifikation (4 Slots)"], 700, 
 groups["erwart"][1].OnEvent("Click", (*) => ErwArtSwitch("Awakened"))
 groups["erwart"][2].OnEvent("Click", (*) => ErwArtSwitch("Identification"))
 erwArt := "Identification"
-Lbl(10, 604, 127, 528, "Ein Ziel pro Zeile:  Name >= Wert  (<=, =)  ·  DE oder EN  ·  ! davor = Pflicht", CMUTED, 20)
-btnErwStat := Btn(10, 604, 148, 286, 28, "", ErwStatMenu, CFIELD)
+lbErwHint := Lbl(10, 604, 126, 452, "", CMUTED, 20)
+btnErwView := Btn(10, 1056, 125, 76, 21, "✎ Text", ErwViewToggle, CPANEL2, CMUTED)
+btnErwStat := Btn(10, 604, 150, 226, 28, "", ErwStatMenu, CFIELD)
 btnErwStat.Opt("+Left")
-Btn(10, 890, 148, 18, 28, "▾", ErwStatMenu, CFIELD, CMUTED)
-btnErwOp := Btn(10, 914, 148, 40, 28, ">=", ErwOpToggle)
-edErwVal := Edt(10, 960, 151, 60, "8")
-Btn(10, 1026, 148, 106, 28, "＋ Hinzufügen", ErwAddTarget)
-edErwTargets := Reg(10, g.Add("Edit", Format("x604 y182 w528 h86 Multi WantReturn -Wrap VScroll -E0x200 c{} Background{}", CTXT, CEDIT)))
+Btn(10, 830, 150, 18, 28, "▾", ErwStatMenu, CFIELD, CMUTED)
+Lbl(10, 854, 150, 28, "Min", CMUTED, 28)
+edErwVal := Edt(10, 882, 153, 46, "")
+Lbl(10, 936, 150, 30, "Max", CMUTED, 28)
+edErwHi := Edt(10, 966, 153, 46, "")
+Btn(10, 1020, 150, 112, 28, "＋ Hinzufügen", ErwAddTarget)
+erwText := false, erwRows := []
+lvErw := Reg(10, g.Add("ListView", Format("x604 y184 w528 h96 -Multi -Hdr -E0x200 +LV0x10000 Background{} c{}", CROW, CTXT), ["", "Stat", "Bereich"]))
+lvErw.ModifyCol(1, 28), lvErw.ModifyCol(2, 350), lvErw.ModifyCol(3, 124)
+DarkCtl(lvErw, "DarkMode_Explorer")
+lvErw.OnEvent("Click", ErwRowClick)
+lvErw.OnEvent("DoubleClick", ErwRowDouble)
+lvErw.OnEvent("ContextMenu", ErwRowMenu)
+lvErw.OnNotify(-12, ErwRowDraw)
+lvErw.OnNotify(-155, ErwRowKey)
+edErwTargets := Reg(10, g.Add("Edit", Format("x604 y184 w528 h96 Multi WantReturn -Wrap VScroll -E0x200 c{} Background{}", CTXT, CEDIT)))
 DarkCtl(edErwTargets, "DarkMode_Explorer")
-Btn(10, 604, 274, 170, 30, "↶  Rückgängig", ErwUndoClick)
-Btn(10, 783, 274, 170, 30, "✖  Leeren", ErwClearTargets, , CREDTXT)
-btnErwRg := Btn(10, 962, 274, 170, 30, "☰  Min/Max-Werte", ErwRanges)
+Btn(10, 604, 285, 92, 28, "✎ Ändern", ErwChangeTarget)
+Btn(10, 702, 285, 104, 28, "✖ Entfernen", ErwRemoveRow, , CREDTXT)
+Btn(10, 812, 285, 112, 28, "↶ Rückgängig", ErwUndoClick)
+Btn(10, 930, 285, 70, 28, "Leeren", ErwClearTargets, , CREDTXT)
+btnErwRg := Btn(10, 1006, 285, 126, 28, "☰ Min/Max", ErwRanges)
 erwRg := ""
 ErwSetStat(Erweckung.StatOf("Critical Power"))
-Lbl(10, 604, 312, 70, "Treffer", CMUTED, 28)
-Choice(10, "erwmode", ["alle", "mindestens"], 676, 312, 110, 28, "alle", 6)
-edErwMin := Edt(10, 912, 315, 44, "2")
-Lbl(10, 962, 312, 120, "Ziele", CMUTED, 28)
-Lbl(10, 604, 348, 100, "Max. Versuche", CMUTED, 28)
-edErwMax := Edt(10, 706, 351, 64, "100")
-Toggle(10, "erwinf", "∞  Unbegrenzt", 778, 348, 128, 28)
-Lbl(10, 922, 348, 116, "Warten vor Lesen", CMUTED, 28)
-edErwWait := Edt(10, 1040, 351, 56, "600")
+Lbl(10, 604, 318, 70, "Treffer", CMUTED, 28)
+Choice(10, "erwmode", ["alle", "mindestens"], 676, 318, 110, 28, "alle", 6)
+edErwMin := Edt(10, 912, 321, 44, "2")
+Lbl(10, 962, 318, 120, "Ziele", CMUTED, 28)
+Lbl(10, 604, 352, 100, "Max. Versuche", CMUTED, 28)
+edErwMax := Edt(10, 706, 355, 64, "100")
+Toggle(10, "erwinf", "∞  Unbegrenzt", 778, 352, 128, 28)
+Lbl(10, 922, 352, 116, "Warten vor Lesen", CMUTED, 28)
+edErwWait := Edt(10, 1040, 355, 56, "600")
 ; jede Eingabe merkt sich die Seite selbst (kurz nach dem Tippen)
 for c in [edErwSteps, edErwTargets, edErwMin, edErwMax, edErwWait]
     c.OnEvent("Change", ErwTouch)
 for c in groups["erwmode"]
     c.OnEvent("Click", ErwTouch)
 tg["erwinf"].OnEvent("Click", ErwInfClick)
-Lbl(10, 1102, 348, 30, "ms", CMUTED, 28)
+Lbl(10, 1102, 352, 30, "ms", CMUTED, 28)
 
 Frame(10, 588, 404, 560, 268, "STEUERUNG")
 Btn(10, 604, 440, 260, 34, "⌖  Kalibrieren", ErwAction.Bind("cal"))
@@ -5943,6 +5965,7 @@ ErwInit() {
     Erweckung.Init(A_ScriptDir "\RappelzErweckung.ini", A_ScriptDir "\Erweckung_Logs")
     Erweckung.OnStatus := ErwStatus
     Erweckung.OnDone := ErwDone
+    Erweckung.OnLog := ErwLog
     Erweckung.OnBefore := ErwFlush
     Erweckung.OnStart := (d) => ErwHg.Start(d)
     ; frühere Version wertete beide Abschnitte zusammen aus -> auf Identifikation festlegen
@@ -5967,7 +5990,7 @@ ErwBindRanges(used) {
     HotIf(ErwRangesKeyOk)
     try {
         Hotkey(key, ErwRangesKey.Bind(LTrim(key, "^!+#<>*~$")))
-        SetTxt(btnErwRg, "☰  Min/Max-Werte (" key ")")
+        SetTxt(btnErwRg, "☰ Min/Max (" key ")")
     }
     HotIf()
 }
@@ -5990,10 +6013,8 @@ ErwLoadUI(*) {
     for v in Erweckung.GetList("Ablauf", "Schritt")
         txt .= v "`r`n"
     edErwSteps.Value := txt
-    txt := ""
-    for v in Erweckung.GetList("Ziele", "Ziel")
-        txt .= v "`r`n"
-    edErwTargets.Value := txt
+    ErwSetLines(ErwLoadLines())
+    ErwShowView()
     ChoiceClick("erwmode", Erweckung.Ini("Ziele", "Modus", "alle") = "mindestens" ? "mindestens" : "alle")
     edErwMin.Value := Erweckung.Ini("Ziele", "MindestTreffer", "2")
     edErwMax.Value := Erweckung.Ini("Allgemein", "MaxVersuche", "100")
@@ -6051,7 +6072,7 @@ ErwAutoSave() {
 ; vor Start/Test per Taste: offene Eingaben speichern, bei Fehlern melden und nicht starten
 ErwFlush() {
     ErwRangesHide()
-    return !ErwIsDirty() || ErwSave(true)
+    return (!ErwIsDirty() || ErwSave(true)) && !ErwNoTarget()
 }
 
 ; Zahl aus einem Feld ("1.000" und "1 000" = 1000); ungültig -> gespeicherten Wert behalten
@@ -6087,25 +6108,24 @@ ErwSave(silent := false, quiet := false) {
         }
         stepsArr.Push(line)
     }
-    tgtArr := []
-    for line in StrSplit(edErwTargets.Value, "`n", "`r") {
-        line := Trim(line)
-        if (line = "" || SubStr(line, 1, 1) = ";")
-            continue
-        if !RegExMatch(line, "^(.+?)\s*(>=|<=|=)\s*([-+]?\d+(?:[.,]\d+)?)\s*$") {
+    tgtArr := [], allArr := ErwTargetLines()
+    for line in allArr {
+        if !IsObject(Erweckung.SplitLine(ErwBare(line))) {
             if !quiet
-                MsgBox("Zielwerte: Zeile ist ungültig:`n`n" line "`n`nBeispiel:  STR|Stärke >= 15", "Rappelz Erweckung", "Icon!")
+                MsgBox("Zielwerte: Zeile ist ungültig:`n`n" line "`n`nBeispiel:  Strength|Stärke = 23-32", "Rappelz Erweckung", "Icon!")
             return false
         }
-        tgtArr.Push(line)
+        if !ErwIsOff(line)
+            tgtArr.Push(line)
     }
-    if !stepsArr.Length || !tgtArr.Length {
+    if !stepsArr.Length || !allArr.Length {
         if !quiet
             MsgBox("Bitte mindestens einen Schritt und ein Ziel eintragen.", "Rappelz Erweckung", "Icon!")
         return false
     }
     Erweckung.SetList("Ablauf", "Schritt", stepsArr)
     Erweckung.SetList("Ziele", "Ziel", tgtArr)
+    Erweckung.SetList("Ziele", "Liste", allArr)      ; samt ausgeschalteten Zeilen
     Erweckung.SetArt(erwArt)
     erwSaved := ErwSnap()
     if !silent
@@ -6120,7 +6140,7 @@ ErwAction(what, *) {
         return
     }
     ErwRangesHide()
-    if !ErwSave(true)
+    if !ErwSave(true) || (what != "cal" && ErwNoTarget())
         return
     if (what = "cal")
         Erweckung.StartCalibration()
@@ -6163,6 +6183,7 @@ ErwTemplate(*) {
 ErwStatus(msg) {
     ; Hinweis auch im Spiel sichtbar; im Hintergrund nur, wenn der Nutzer etwas tun soll (⏸)
     Erweckung.ShowTip(IsObject(Erweckung.Dev) && SubStr(msg, 1, 1) != "⏸" ? "" : msg)
+    ErwLogPause(msg)
     if (msg != "") {
         SetTxt(lbErwStatus, msg)
         SetInfo("Erweckung: " StrReplace(msg, "`n", "  ·  "))
@@ -6190,6 +6211,60 @@ ErwDone(found, msg) {
         return
     }
     MsgBox(msg, "Rappelz Erweckung", found ? "Iconi" : "")
+}
+
+; --- Log-Feld: eine Zeile je Wurf. Wer gerade liest, markiert oder hochgescrollt hat, wird nicht weggerissen. ---
+ErwLog(txt) {
+    M(msg, w := 0, l := 0) => DllCall("SendMessage", "ptr", edErwLog.Hwnd, "uint", msg, "ptr", w, "ptr", l, "ptr")
+    cut := M(0xE) > 400000
+    if cut {                                          ; sehr lange Läufe: ältere Hälfte weglassen
+        t := edErwLog.Value
+        edErwLog.Value := "(ältere Zeilen entfernt, vollständig im Log-Ordner)`r`n" SubStr(t, InStr(t, "`n", , StrLen(t) // 2) + 1)
+    }
+    s := Buffer(4, 0), e := Buffer(4, 0)
+    M(0xB0, s.Ptr, e.Ptr)                             ; Markierung merken
+    a := NumGet(s, "uint"), z := NumGet(e, "uint"), top := M(0xCE), stay := !cut && (a != z || !ErwLogAtEnd())
+    len := M(0xE), add := (len ? "`r`n" : "") txt
+    M(0xB1, len, len)
+    M(0xC2, 0, StrPtr(add))
+    if stay {
+        M(0xB1, a, z)
+        M(0xB6, 0, top - M(0xCE))
+    } else
+        M(0x115, 7)                                   ; ans Ende
+}
+
+; steht das Log ganz unten?
+ErwLogAtEnd() {
+    si := Buffer(28, 0), NumPut("uint", 28, "uint", 7, si)
+    if !DllCall("GetScrollInfo", "ptr", edErwLog.Hwnd, "int", 1, "ptr", si)
+        return true
+    return NumGet(si, 20, "int") + NumGet(si, 16, "uint") >= NumGet(si, 12, "int")
+}
+
+ErwLogClear(*) {
+    edErwLog.Value := ""
+    SetInfo("Log geleert (die Protokolle im Log-Ordner bleiben)")
+}
+
+ErwLogCopy(*) {
+    if edErwLog.Value = "" {
+        SetInfo("Das Log ist noch leer.")
+        return
+    }
+    A_Clipboard := edErwLog.Value
+    SetInfo("Log kopiert")
+}
+
+; Pausen (⏸) einmal ins Log schreiben
+ErwLogPause(msg) {
+    static last := ""
+    if SubStr(msg, 1, 1) != "⏸"
+        last := ""
+    else if msg != last {
+        last := msg
+        ErwLog(StrReplace(msg, "`n", " "))
+    }
 }
 
 ; --- Art der Erweckung: jede Art behält ihre eigenen Ziele ---
@@ -6222,13 +6297,13 @@ ErwArtSwitch(art) {
 ErwSetStat(s, *) {
     global erwStat := s
     SetTxt(btnErwStat, "  " s.de "  ·  " s.en)
-    val := Erweckung.StatVal(s, erwArt)
-    edErwVal.Value := val
+    r := Erweckung.Suggest(s, erwArt)
+    edErwVal.Value := ErwPlain(r[1]), edErwHi.Value := ErwPlain(r[2])
     if !IsSet(lbStatus)
         return
-    if IsObject(rg := Erweckung.StatRange(s, erwArt))
-        SetInfo(s.de "  ·  " s.en ": möglich sind " ErwNum(rg[1]) " bis " ErwNum(rg[2]))
-    else if val = ""
+    if IsObject(rg := Erweckung.Span(s, erwArt))
+        SetInfo(s.de "  ·  " s.en ": möglich sind " ErwNum(rg[1]) " bis " ErwNum(rg[2]) (s.en = "Slots" ? "" : ".  So zählt jeder Wert, für bessere Min höher stellen."))
+    else if r[1] = ""
         SetInfo("Für " s.de " ist kein Richtwert bekannt – bitte selbst einen Wert eintragen.")
 }
 
@@ -6292,8 +6367,7 @@ ErwRangesHide() {
 ErwSetSkill(name, cls, *) {
     global erwStat := {skill: name, en: "", de: name}
     SetTxt(btnErwStat, "  Skill  ·  " name (cls = "" ? "" : "  (" cls ")"))
-    SetTxt(btnErwOp, ">=")
-    edErwVal.Value := 1
+    edErwVal.Value := "", edErwHi.Value := ""
     SetInfo("Skill " name " gewählt – mit „Hinzufügen“ übernehmen. Mehrere Skills = einer davon reicht.")
 }
 
@@ -6362,7 +6436,8 @@ ErwStatMenu(*) {
             subs[s.cat] := Menu()
             m.Add(StrReplace(s.cat, "&", "&&"), subs[s.cat])
         }
-        subs[s.cat].Add(s.de "  ·  " s.en, ErwSetStat.Bind(s))
+        r := Erweckung.Span(s, erwArt)
+        subs[s.cat].Add(s.de "  ·  " s.en (IsObject(r) ? "`t" ErwNum(r[1]) " - " ErwNum(r[2]) : ""), ErwSetStat.Bind(s))
     }
     if erwArt = "Identification" {
         m.Add("Skills", ErwSkillMenu())
@@ -6370,11 +6445,8 @@ ErwStatMenu(*) {
     m.Show()
 }
 
-ErwOpToggle(*) {
-    SetTxt(btnErwOp, btnErwOp.Text = ">=" ? "<=" : btnErwOp.Text = "<=" ? "=" : ">=")
-}
-
-; Zeilen des Zielwerte-Editors (ohne Leerzeilen und Kommentare)
+; --- Zielliste: jede Zeile lässt sich einzeln an- und ausschalten. Ausgeschaltete Zeilen beginnen mit "~" ---
+; alle Zeilen des Zielwerte-Editors, auch ausgeschaltete (ohne Leerzeilen und Kommentare)
 ErwTargetLines() {
     out := []
     for line in StrSplit(edErwTargets.Value, "`n", "`r")
@@ -6383,53 +6455,360 @@ ErwTargetLines() {
     return out
 }
 
+ErwIsOff(l) => SubStr(l, 1, 1) = "~"
+ErwOff(l) => ErwIsOff(l) ? l : "~ " l
+ErwOn(l) => ErwIsOff(l) ? LTrim(SubStr(l, 2)) : l
+ErwIsMust(l) => SubStr(ErwOn(l), 1, 1) = "!"
+; Zeile ohne "~" und "!"
+ErwBare(l) => LTrim(ErwOn(l), " !")
+
 ErwSetLines(arr) {
     txt := ""
     for l in arr
         txt .= l "`r`n"
     edErwTargets.Value := txt
+    ErwShowLines()
 }
 
-; Stat einer Zielzeile ("" = unbekannt) – damit ein Stat nicht doppelt eingetragen wird
+; Ziele aus der .ini. Wurden sie von außen geändert, gelten die dortigen Ziele, ausgeschaltete Zeilen bleiben erhalten.
+ErwLoadLines() {
+    act := Erweckung.GetList("Ziele", "Ziel"), all := Erweckung.GetList("Ziele", "Liste"), out := [], a := "", b := ""
+    for l in act
+        a .= l "`n"
+    for l in all
+        b .= ErwIsOff(l) ? "" : l "`n"
+    if (a == b)
+        return all
+    for l in act
+        out.Push(l)
+    for l in all
+        if ErwIsOff(l)
+            out.Push(l)
+    return out
+}
+
+; Stat einer Zielzeile ("" = unbekannt, Skill oder mehrere Stats zur Auswahl)
 ErwLineStat(line) {
-    if RegExMatch(line, "i)^!?\s*skill\s") || !RegExMatch(line, "^!?\s*(?:[^:|]+:\s*)?(.+?)\s*(>=|<=|=)", &m)
+    p := Erweckung.SplitLine(ErwBare(line))
+    if !IsObject(p) || InStr(p.name, ":")
         return ""
-    for n in StrSplit(m[1], "|", " ")
-        if IsObject(s := Erweckung.StatOf(n))
-            return s
-    return ""
+    return Erweckung.OneStat(StrSplit(p.name, "|", " "))
 }
 
+; [Name, Bereich] für die Liste. Ganze Zahlen ohne Nachkommastelle: die Liste soll nicht wie ein Tooltip aussehen,
+; falls die Texterkennung sie neben dem Spiel mitliest.
+ErwRowText(line) {
+    p := Erweckung.SplitLine(ErwBare(line)), must := ErwIsMust(line) ? "!  " : ""
+    if !IsObject(p)
+        return [must ErwBare(line), "ungültig"]
+    if IsObject(sk := Erweckung.SkillNames(p.name)) {
+        txt := ""
+        for n in sk
+            txt .= (txt = "" ? "" : " / ") n
+        return [must "Skill  ·  " txt, ""]
+    }
+    s := ErwLineStat(line)
+    r := Erweckung.LineRange(p, s, erwArt)
+    name := IsObject(s) ? s.en "  ·  " s.de : StrReplace(p.name, "|", " / ")
+    if r[1] = "" || r[2] = ""
+        return [must name, r[1] = "" ? "bis " ErwShort(r[2]) : "ab " ErwShort(r[1])]
+    return [must name, r[1] = r[2] ? ErwShort(r[1]) : ErwShort(r[1]) " - " ErwShort(r[2])]
+}
+
+ErwShort(v) => ErwNum(v >= 20 ? Round(v) : v)
+
+; Liste neu füllen (die Zeilen selbst stehen immer im Editor-Feld)
+ErwShowLines() {
+    global erwRows := ErwTargetLines()
+    row := lvErw.GetNext()
+    lvErw.Opt("-Redraw")
+    lvErw.Delete()
+    for l in erwRows {
+        t := ErwRowText(l)
+        lvErw.Add(, ErwIsOff(l) ? "✗" : "✓", t[1], t[2])
+    }
+    lvErw.Opt("+Redraw")
+    if erwText && lvErw.Visible
+        lvErw.Visible := false
+    if row && erwRows.Length
+        ErwSelectRow(Min(row, erwRows.Length))
+}
+
+ErwSelectRow(row) {
+    lvErw.Modify(row, "Select Focus Vis")
+}
+
+; Liste oder Text
+ErwShowView() {
+    if curPage != 10
+        return
+    lvErw.Visible := !erwText, edErwTargets.Visible := erwText
+    SetTxt(btnErwView, erwText ? "☰ Liste" : "✎ Text")
+    SetTxt(lbErwHint, erwText ? "Zeile:  Name >= 8   oder   Name = 9-11   ·   ! davor = Pflicht, ~ davor = aus"
+        : "Klick auf ✓ / ✗ = an / aus   ·   Zeile anklicken = Min/Max ändern")
+}
+
+ErwViewToggle(*) {
+    global erwText := !erwText
+    ErwShowLines()
+    ErwShowView()
+}
+
+; ausgeschaltete Zeilen grau, die gewählte Zeile mit farbigem Balken
+ErwRowDraw(c, lp) {
+    stage := NumGet(lp, 24, "uint")
+    if stage = 1
+        return 0x20                 ; jede Zeile einzeln melden
+    if stage = 0x10001 {
+        i := NumGet(lp, 56, "uptr") + 1, on := SendMessage(0x102C, i - 1, 2, c)
+        if on {
+            NumPut("uint", NumGet(lp, 64, "uint") & ~1, lp, 64)      ; sonst übermalt Windows den Balken
+            NumPut("uint", 0x806F0E, lp, 84)
+        }
+        if i <= erwRows.Length && ErwIsOff(erwRows[i])
+            NumPut("uint", on ? 0xC8BCAE : 0x8A7969, lp, 80)
+    }
+    return 0
+}
+
+ErwRowKey(c, lp) {
+    vk := NumGet(lp, 24, "ushort")
+    if vk = 0x20
+        SetTimer(() => ErwRowToggle(lvErw.GetNext()), -1)
+    else if vk = 0x2E
+        SetTimer(ErwRemoveRow, -1)
+}
+
+; Spalte unter dem Mauszeiger (0 = Haken)
+ErwHitCol() {
+    b := Buffer(24, 0)
+    DllCall("GetCursorPos", "ptr", b), DllCall("ScreenToClient", "ptr", lvErw.Hwnd, "ptr", b)
+    SendMessage(0x1039, 0, b, lvErw)
+    return NumGet(b, 16, "int")
+}
+
+ErwRowClick(c, row) {
+    if !row
+        return
+    if ErwHitCol() = 0
+        ErwRowToggle(row)
+    else
+        ErwPickRow(row)
+}
+
+ErwRowDouble(c, row) {
+    if row
+        ErwRowToggle(row)
+}
+
+ErwRowMenu(c, row, *) {
+    if row {
+        ErwSelectRow(row)
+        ErwBuildRowMenu(row).Show()
+    }
+}
+
+ErwBuildRowMenu(row) {
+    l := erwRows[row], m := Menu(), s := ErwLineStat(l)
+    m.Add(ErwIsOff(l) ? "Einschalten  ✓" : "Ausschalten  ✗", (*) => ErwRowToggle(row))
+    m.Add(ErwIsMust(l) ? "Nicht mehr Pflicht" : "Pflicht  (!)", (*) => ErwRowMust(row))
+    if IsObject(s) && IsObject(r := Erweckung.Span(s, erwArt))
+        m.Add("Ganzer Bereich  " ErwNum(r[1]) " - " ErwNum(r[2]), (*) => ErwRowFull(row))
+    m.Add()
+    m.Add("Entfernen", (*) => ErwRemoveRow())
+    return m
+}
+
+; Zeile an oder aus. Je Stat ist immer nur eine Zeile an.
+ErwRowToggle(row) {
+    rows := ErwTargetLines()
+    if row < 1 || row > rows.Length
+        return
+    ErwRemember()
+    l := rows[row], on := ErwIsOff(l)
+    rows[row] := on ? ErwOn(l) : ErwOff(l)
+    n := on ? ErwOthersOff(rows, row) : 0
+    ErwSetLines(rows)
+    ErwSelectRow(row)
+    t := ErwRowText(l)
+    ErwCommit((on ? "✓  Wird gesucht: " : "✗  Aus: ") t[1] "   " t[2] (n ? "   (die andere Zeile dieses Stats ist jetzt aus)" : ""))
+}
+
+; schaltet andere Zeilen desselben Stats aus, Rückgabe = wie viele
+ErwOthersOff(rows, keep) {
+    s := ErwLineStat(rows[keep]), n := 0
+    if IsObject(s)
+        for i, l in rows
+            if i != keep && !ErwIsOff(l) && IsObject(x := ErwLineStat(l)) && x.en = s.en
+                rows[i] := ErwOff(l), n++
+    return n
+}
+
+ErwRowMust(row) {
+    rows := ErwTargetLines(), l := rows[row]
+    ErwRemember()
+    rows[row] := (ErwIsOff(l) ? "~ " : "") (ErwIsMust(l) ? "" : "!") ErwBare(l)
+    ErwSetLines(rows)
+    ErwSelectRow(row)
+    ErwCommit(ErwIsMust(rows[row]) ? "Pflicht: muss auch bei „mindestens“ immer passen" : "Keine Pflicht mehr")
+}
+
+; Zeile wieder auf den ganzen möglichen Bereich stellen
+ErwRowFull(row) {
+    s := ErwLineStat(erwRows[row]), r := Erweckung.Span(s, erwArt)
+    ErwChangeRow(row, s, r[1], r[2])
+}
+
+ErwChangeRow(row, s, lo, hi) {
+    rows := ErwTargetLines(), l := rows[row]
+    ErwRemember()
+    rows[row] := (ErwIsOff(l) ? "~ " : "") (ErwIsMust(l) ? "!" : "") Erweckung.RangeTarget(s, lo, hi, erwArt)
+    ; denselben Bereich gibt es schon in einer anderen Zeile -> die doppelte entfällt
+    bare := ErwBare(rows[row]), i := rows.Length
+    while i >= 1 {
+        if i != row && ErwBare(rows[i]) = bare {
+            rows.RemoveAt(i)
+            if i < row
+                row--
+        }
+        i--
+    }
+    if !ErwIsOff(l)
+        ErwOthersOff(rows, row)
+    ErwSetLines(rows)
+    ErwSelectRow(row)
+    ErwPickRow(row)
+    t := ErwRowText(rows[row])
+    ErwCommit("Geändert: " t[1] "   " t[2])
+}
+
+; angeklickte Zeile in die Felder holen
+ErwPickRow(row) {
+    l := erwRows[row], s := ErwLineStat(l), p := Erweckung.SplitLine(ErwBare(l))
+    if !IsObject(s) || !IsObject(p) {
+        SetInfo("Diese Zeile lässt sich unter „Text“ ändern.")
+        return
+    }
+    ErwSetStat(s)
+    r := Erweckung.LineRange(p, s, erwArt)
+    edErwVal.Value := ErwPlain(r[1]), edErwHi.Value := ErwPlain(r[2])
+}
+
+; Zahl für ein Eingabefeld ("" bleibt leer)
+ErwPlain(v) => v = "" ? "" : ErwNum(v)
+
+; Min und Max aus den Feldern; leer = offen
+ErwReadRange(&lo, &hi) {
+    lo := StrReplace(Trim(edErwVal.Value), ",", "."), hi := StrReplace(Trim(edErwHi.Value), ",", ".")
+    if (lo = "" && hi = "") || (lo != "" && !IsNumber(lo)) || (hi != "" && !IsNumber(hi)) {
+        SetInfo("Bitte Min oder Max für " erwStat.de " eintragen.")
+        edErwVal.Focus()
+        return false
+    }
+    if lo != ""
+        lo := Number(lo)
+    if hi != ""
+        hi := Number(hi)
+    if lo != "" && hi != "" && lo > hi {
+        SetInfo("Min ist größer als Max. Bitte eins davon ändern (Max leer = nach oben offen).")
+        edErwVal.Focus()
+        return false
+    }
+    return true
+}
+
+; neue Zeile; gibt es sie schon, wird sie nur eingeschaltet
 ErwAddTarget(*) {
     if erwStat.HasOwnProp("skill") {
         ErwAddSkill()
         return
     }
-    val := StrReplace(Trim(edErwVal.Value), ",", ".")
-    if !IsNumber(val) {
-        SetInfo("Bitte einen Wert für " erwStat.de " eintragen.")
-        edErwVal.Focus()
+    if !ErwReadRange(&lo, &hi)
+        return
+    line := Erweckung.RangeTarget(erwStat, lo, hi, erwArt)
+    rows := ErwTargetLines(), hit := 0, must := false
+    for i, l in rows {
+        if (ErwBare(l) = line)
+            hit := i
+        must := must || (!ErwIsOff(l) && ErwIsMust(l) && IsObject(x := ErwLineStat(l)) && x.en = erwStat.en)
+    }
+    ErwRemember()
+    if hit
+        rows[hit] := ErwOn(rows[hit])
+    else
+        rows.Push((must ? "!" : "") line), hit := rows.Length
+    n := ErwOthersOff(rows, hit)
+    ErwSetLines(rows)
+    ErwSelectRow(hit)
+    t := ErwRowText(rows[hit])
+    ErwCommit("Hinzugefügt: " t[1] "   " t[2] (n ? "   (die vorige Zeile dieses Stats ist jetzt aus)" : ""))
+}
+
+; Min/Max der angeklickten Zeile ändern
+ErwChangeTarget(*) {
+    if !(row := ErwNeedRow())
+        return
+    s := ErwLineStat(erwRows[row])
+    if erwStat.HasOwnProp("skill") || !IsObject(s) || s.en != erwStat.en {
+        SetInfo("Erst die Zeile anklicken, dann Min/Max eintragen und „Ändern“.")
         return
     }
-    line := Erweckung.StatTarget(erwStat, btnErwOp.Text, val)
-    arr := ErwTargetLines(), done := false
-    for i, l in arr
-        if !done && ErwLineStat(l) = erwStat {
-            arr[i] := (SubStr(l, 1, 1) = "!" ? "!" : "") line
-            done := true
-        }
-    if !done
-        arr.Push(line)
-    ErwRemember()
-    ErwSetLines(arr)
-    if !ErwSave(true)
+    if ErwReadRange(&lo, &hi)
+        ErwChangeRow(row, s, lo, hi)
+}
+
+ErwRemoveRow(*) {
+    if !(row := ErwNeedRow())
         return
-    msg := ""
-    try msg := Erweckung.CheckTargets(Erweckung.ReadTargets())
-    if msg != ""
-        SetInfo("⚠  " StrReplace(msg, "`n", "  ·  "))
-    else
-        SetInfo((done ? "Ziel geändert: " : "Ziel hinzugefügt: ") erwStat.de " " btnErwOp.Text " " val)
+    rows := ErwTargetLines(), t := ErwRowText(rows[row])
+    ErwRemember()
+    rows.RemoveAt(row)
+    ErwSetLines(rows)
+    ErwCommit("Entfernt: " t[1] "   " t[2] "   (zurückholen mit „Rückgängig“)")
+}
+
+; angeklickte Zeile der Liste, 0 = keine
+ErwNeedRow() {
+    if erwText {
+        SetInfo("Dafür oben rechts auf „Liste“ umschalten.")
+        return 0
+    }
+    row := lvErw.GetNext()
+    if !row || row > erwRows.Length {
+        SetInfo("Erst eine Zeile in der Liste anklicken.")
+        return 0
+    }
+    return row
+}
+
+; speichern und melden, auch wenn die Ziele zusammen unerreichbar sind
+ErwCommit(msg) {
+    if !ErwSave(true, true) {
+        SetInfo(erwRows.Length ? "⚠  Nicht gespeichert: eine Zeile ist ungültig, bitte unter „Text“ prüfen." : "Keine Ziele mehr. Zum Starten mindestens eins hinzufügen.")
+        return
+    }
+    if !ErwAnyOn() {
+        SetInfo("⚠  Kein Ziel ist an. Zum Starten mindestens eine Zeile anhaken.")
+        return
+    }
+    w := ""
+    try w := Erweckung.CheckTargets(Erweckung.ReadTargets())
+    SetInfo(w != "" ? "⚠  " StrReplace(w, "`n", "  ·  ") : msg (Erweckung.Running ? "   ·   gilt ab dem nächsten Start" : ""))
+}
+
+ErwAnyOn() {
+    for l in ErwTargetLines()
+        if !ErwIsOff(l)
+            return true
+    return false
+}
+
+; vor Start und Test: ohne eingeschaltetes Ziel gibt es nichts zu suchen
+ErwNoTarget() {
+    if ErwAnyOn()
+        return false
+    MsgBox("Es ist kein Ziel eingeschaltet.`n`nBitte in der Liste mindestens eine Zeile anhaken (✓).", "Rappelz Erweckung", "Icon!")
+    return true
 }
 
 ; Stand vor der letzten Änderung, für den Knopf „Rückgängig“
@@ -6440,7 +6819,7 @@ ErwRemember() {
 ErwClearTargets(*) {
     if ErwTargetLines().Length       ; doppeltes Leeren darf den gemerkten Stand nicht überschreiben
         ErwRemember()
-    edErwTargets.Value := ""
+    ErwSetLines([])
     SetInfo("Ziele geleert – zurückholen mit „Rückgängig“")
 }
 

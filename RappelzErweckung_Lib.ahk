@@ -59,6 +59,9 @@ class Erweckung {
     static LastAnchor := ""
 
     ; ------------------------------------------------------------------ Setup
+    static OnLog := ""                  ; Zeile fürs Log-Feld
+    static HoverCnt := 0, TipMs := 0    ; Anfahrten und Zeit bis zum Tooltip beim laufenden Wurf
+
     static Init(iniPath, logDir := "") {
         this.IniPath := iniPath
         SplitPath(iniPath, , &dir)
@@ -274,9 +277,10 @@ AutoHoehe=800
             v := Trim(this.Ini("Ziele", "Ziel" i))
             if (v = "")
                 break
-            if !RegExMatch(v, "^(.+?)\s*(>=|<=|=)\s*([-+]?\d+(?:[.,]\d+)?)\s*$", &m)
+            p := this.SplitLine(v)
+            if !IsObject(p)
                 throw Error("Ziel" i " ist ungültig: " v)
-            namePart := m[1], sect := ""
+            namePart := p.name, sect := ""
             ; "!" davor = Pflichtziel (muss auch bei "mindestens" immer passen)
             must := SubStr(LTrim(namePart), 1, 1) = "!"
             if must
@@ -297,7 +301,7 @@ AutoHoehe=800
             skills := this.SkillNames(namePart)
             if IsObject(skills)
                 names := ["Skill " skills[1]], stat := ""
-            targets.Push({names: names, op: m[2], val: Number(StrReplace(m[3], ",", ".")), sect: sect, must: must, stat: stat, skills: skills})
+            targets.Push({names: names, op: p.op, val: p.val, max: p.max, sect: sect, must: must, stat: stat, skills: skills})
             i++
         }
         if !targets.Length
@@ -509,18 +513,18 @@ AutoHoehe=800
         add(c, "M. Def", "M. Abwehr", [95, ""], "Magic Defense", "Mag. Def", "M. Vert", "Mag. Verteidigung", "M. Verteidigung", "M. Abw.")
         add(c, "Evasion", "Reflex", "", "Eva", "Ausweichrate", "Ausweichen")
         add(c, "Magic Resist", "M. Resistenz", ["", 12], "M. Res", "M. Resist", "Magic Resistance", "M. Resistenz", "Magieresistenz")
-        add(c, "Block Rate", "Block Chance", "", "Block Chance", "Blockchance", "Blockrate", "Block Per")
-        add(c, "Block Def", "Block P. Abwehr", "", "Block Defense", "Block Power", "Blockverteidigung")
+        add(c, "Block Rate", "Block Chance", "", "Block Chance", "Blockchance", "Blockrate", "Block Per", "Bbck Per")
+        add(c, "Block Def", "Block P. Abwehr", "", "Block Defense", "Block Power", "Blockverteidigung", "Bbck Def")
         c := "Tempo / Speed"
         add(c, "Atk Spd", "Ang. Geschw.", [8, 12], "Attack Speed", "Atk Speed", "Angriffsgeschwindigkeit", "ASPD", "Angriffstempo", "Ang. Ges.")
         add(c, "Cast Spd", "Zaubergeschw.", [8, ""], "Casting Speed", "Cast Speed", "Zaubergeschwindigkeit", "CSPD", "Zaubertempo", "Zauber Ges")
         add(c, "Mov Spd", "Geschwindigkeit", ["", 10], "Move Speed", "Movement Speed", "Mov Speed", "Bewegungstempo", "Laufgeschwindigkeit", "Bewegungsgeschwindigkeit", "Lauftempo", "Bewegungs Ges")
         add(c, "Cooldown", "Abklingzeit", "", "Cooldown Reduction", "Cool Down", "Abklingzeitverkürzung")
         c := "Leben & Mana / HP & MP"
-        add(c, "MAX HP", "Max. LP", "", "HP Max", "Maximale LP", "Leben")
-        add(c, "MAX MP", "Max. Mana", "", "MP Max", "Maximale MP", "Mana")
-        add(c, "HP Regen", "LP-Regeneration", "", "HP Recovery", "HP Regeneration")
-        add(c, "MP Regen", "MP-Regeneration", "", "MP Recovery")
+        add(c, "MAX HP", "Max. LP", "", "HP Max", "Maximale LP", "Leben", "HP")
+        add(c, "MAX MP", "Max. Mana", "", "MP Max", "Maximale MP", "Mana", "MP")
+        add(c, "HP Regen", "LP-Regeneration", "", "HP Recovery", "HP Regeneration", "HP Recov", "HP Recw")
+        add(c, "MP Regen", "MP-Regeneration", "", "MP Recovery", "MP Recov", "MP Recw")
         c := "Sonstiges / Other"
         add(c, "Max Weight", "Traglast", "", "Weight Limit", "Carry Weight")
         return list
@@ -598,14 +602,96 @@ AutoHoehe=800
         static r := Map("Critical Power", [3, 11], "Critical Rate", [3, 9], "P. Atk", [233, 322], "M. Atk", [133, 211],
             "P. Ignore", [470, 510], "M. Ignore", [360, 400], "Accuracy", [110, 300], "M. Acc", [110, 300],
             "Atk Spd", [5, 10], "Cast Spd", [5, 10], "Strength", [23, 32], "Vitality", [23, 32], "Dexterity", [23, 32],
-            "Agility", [23, 32], "Int.", [23, 32], "Wisdom", [23, 32], "P. Def", [97.3, 143.5], "M. Def", [69.8, 102.9])
+            "Agility", [23, 32], "Int.", [23, 32], "Wisdom", [23, 32], "P. Def", [97.3, 143.5], "M. Def", [69.8, 102.9],
+            "MAX HP", [900, 1000], "MAX MP", [500, 600], "HP Regen", [120, 150], "MP Regen", [100, 130], "Magic Resist", [140, 178],
+            "Evasion", [140, 178], "Block Rate", [11, 19], "Block Def", [145, 201])
         if (!IsObject(s) || !InStr(sect, "Ident") || !r.Has(s.en) || (!always && this.Ini("Ziele", "Grenzen", "1") = "0"))
             return ""
         return r[s.en]
     }
 
+    ; ------------------------------------------------------------------ Bereiche (Min bis Max)
+    ; Zielzeile zerlegen: {name, op, val, max}, "" = ungültig.
+    ; Außer >=, <= und = geht auch ein Bereich: "Critical Power = 9-10" (op "bis", val = Min, max = Max)
+    static SplitLine(v) {
+        if RegExMatch(v, "^(.+?)\s*(>=|<=|=)\s*([-+]?\d+(?:[.,]\d+)?)\s*$", &m)
+            return {name: m[1], op: m[2], val: Number(StrReplace(m[3], ",", ".")), max: ""}
+        if !RegExMatch(v, "^([^<>=]+?)(?:\s*=\s*|\s+)(\d+(?:[.,]\d+)?)\s*(?:-|–|—|bis)\s*(\d+(?:[.,]\d+)?)\s*$", &m)
+            return ""
+        lo := Number(StrReplace(m[2], ",", ".")), hi := Number(StrReplace(m[3], ",", "."))
+        return hi < lo ? "" : {name: m[1], op: "bis", val: lo, max: hi}
+    }
+
+    ; erfüllt der Wert das Ziel?
+    static Fits(v, t) {
+        return (t.op = ">=") ? (v >= t.val) : (t.op = "<=") ? (v <= t.val)
+            : (t.op = "bis") ? (v >= t.val - 0.0001 && v <= t.max + 0.0001) : (Abs(v - t.val) < 0.0001)
+    }
+
+    ; "9 bis 10" bzw. ">= 9" für Meldung und Log
+    static GoalText(t) {
+        return t.op = "bis" ? Format("{:g} bis {:g}", t.val, t.max) : t.op " " t.val
+    }
+
+    ; der eine Stat, den diese Namen meinen ("" = keiner oder mehrere zur Auswahl)
+    static OneStat(names) {
+        one := ""
+        for n in names {
+            s := this.StatOf(n)
+            if !IsObject(s)
+                continue
+            if (IsObject(one) && one.en != s.en)
+                return ""
+            one := s
+        }
+        return one
+    }
+
+    ; Min und Max eines Stats laut Spieldateien ("" = unbekannt), nur Identifikation.
+    ; Unabhängig von [Ziele] Grenzen: das sind nur Vorschläge und die Anzeige, keine Wertung.
+    static Span(s, art) {
+        static other := Map("Mov Spd", [10, 20], "Slots", [2, 4])
+        ; P. Def und M. Def hängen vom Item ab (97 bis 143 beim einen, 1230 bis 1796 beim anderen)
+        if (!IsObject(s) || art = "Awakened" || s.en = "P. Def" || s.en = "M. Def")
+            return ""
+        r := this.StatRange(s, "Identification", true)
+        return IsObject(r) ? r : other.Has(s.en) ? other[s.en] : ""
+    }
+
+    ; Vorschlag [Min, Max] beim Auswählen eines Stats ("" = offen)
+    static Suggest(s, art) {
+        if (s.en = "Slots")
+            return [4, 4]
+        if (art != "Awakened" && (s.en = "P. Def" || s.en = "M. Def"))
+            return ["", ""]
+        r := this.Span(s, art)
+        return IsObject(r) ? r : [this.StatVal(s, art), ""]
+    }
+
+    ; Zielzeile aus Min und Max. Reicht Max bis zum möglichen Höchstwert, genügt "mindestens Min".
+    static RangeTarget(s, lo, hi, art) {
+        r := this.Span(s, art)
+        if (hi = "" || (lo != "" && IsObject(r) && hi >= r[2]))
+            return this.StatTarget(s, ">=", Format("{:g}", lo))
+        if (lo = "")
+            return this.StatTarget(s, "<=", Format("{:g}", hi))
+        return this.StatTarget(s, "=", Format("{:g}", lo) (lo = hi ? "" : "-" Format("{:g}", hi)))
+    }
+
+    ; [Min, Max] einer zerlegten Zielzeile ("" = offen), Gegenstück zu RangeTarget
+    static LineRange(p, s, art) {
+        r := this.Span(s, art)
+        if (p.op = "bis")
+            return [p.val, p.max]
+        if (p.op = "=")
+            return [p.val, p.val]
+        if (p.op = "<=")
+            return [IsObject(r) && r[1] <= p.val ? r[1] : "", p.val]
+        return [p.val, IsObject(r) && r[2] >= p.val ? r[2] : ""]
+    }
+
     ; Nachschlageliste für das Fenster "Min/Max-Werte": [{title, rows: [{en, de, min, max}]}].
-    ; Die Bereiche des zweiten Blocks (Gruppen 102, 104, 105) sind nicht an Logs geprüft
+    ; Die Bereiche des zweiten Blocks sind nicht an Logs geprüft
     ; und werden beim Auswerten nicht benutzt.
     static RangeList() {
         own := [], other := []
@@ -613,10 +699,9 @@ AutoHoehe=800
             if IsObject(r := this.StatRange(s, "Identification", true))
                 own.Push({en: s.en, de: s.de, min: r[1], max: r[2]})
         own.Push({en: "Slots", de: "Leere Slots", min: 2, max: 4}, {en: "Skill", de: "genau ein Skill", min: 1, max: 1})
-        for r in [["P. Def", 470, 510], ["M. Def", 360, 400], ["Evasion", 140, 178], ["Magic Resist", 140, 178], ["Block Rate", 11, 19],
-            ["Block Def", 145, 201], ["Mov Spd", 10, 20], ["MAX HP", 900, 1000], ["MAX MP", 500, 600], ["HP Regen", 120, 150], ["MP Regen", 100, 130]]
+        for r in [["P. Def", 470, 510], ["M. Def", 360, 400], ["Mov Spd", 10, 20]]
             other.Push({en: r[1], de: this.StatOf(r[1]).de, min: r[2], max: r[3]})
-        return [{title: "Dein Item (geprüft)", rows: own}, {title: "Andere Items (nicht geprüft)", rows: other}]
+        return [{title: "Geprüft", rows: own}, {title: "Andere Items (nicht geprüft)", rows: other}]
     }
 
     ; größter möglicher Wert eines Ziels ("" = unbekannt). P. Def und M. Def hängen vom Item ab.
@@ -641,7 +726,13 @@ AutoHoehe=800
         sects := t.sect != "" ? [t.sect] : this.Sects()
         msg := ""
         for s in sects {
-            mx := this.StatMax(t.stat, s)
+            mx := this.StatMax(t.stat, s), rg := this.StatRange(t.stat, s)
+            ; Bereich liegt ganz unter dem kleinsten möglichen Wert (P./M. Def hängen vom Item ab)
+            if (t.op = "bis" && mx != "" && IsObject(rg) && t.max < rg[1]) {
+                msg := t.stat.de " ist mindestens " Format("{:g}", rg[1]) ", verlangt ist höchstens " Format("{:g}", t.max) "."
+                    . " (Anderes Item? In der .ini unter [Ziele] Grenzen=0 setzen.)"
+                continue
+            }
             if (mx = "" || t.val <= mx)
                 return ""
             msg := (t.stat.en = "Slots" && !mx) ? "Bei der Erweckung (Awakened Bonus) gibt es keine Slots."
@@ -1458,10 +1549,30 @@ AutoHoehe=800
     ; Bekannte Stats: ganzes Wort, und kein anderer Stat darf besser passen
     ; ("M. Acc +54" zählt nicht als Accuracy, "Kritische Stärke" nicht als Stärke).
     static StatPos(line, t) {
-        for n in t.names
+        for n in t.names {
+            ; "HP +945.5": von "MAX HP" liest die OCR oft nur "HP". Gilt nur direkt vor der Zahl ("HP Recov." ist ein anderer Stat).
+            if (StrLen(n) <= 2 && IsObject(t.stat)) {
+                if RegExMatch(line, "i)(?<!\p{L})" n "\s*(?=[+-]\s?\d|\s\d)", &m)
+                    if this.OwnValue(SubStr(line, m.Pos + m.Len), t.stat)
+                        return m.Pos + m.Len
+                continue
+            }
             if (p := this.FindName(line, n, IsObject(t.stat)))
                 return (IsObject(t.stat) && this.BetterOther(line, t.stat)) ? 0 : p
+        }
         return 0
+    }
+
+    ; Passt die Zahl hinter dem Kurznamen zu diesem Stat? Verschluckt die OCR "Recov.", steht bei HP Regen auch nur
+    ; "HP +127.1" da, aber MAX HP ist 900 bis 1000. Mit Grenzen=0 (andere Items) zählt alles, was kein Regen-Wert ist.
+    static OwnValue(rest, stat) {
+        r := this.StatRange(stat, "Identification", true), g := this.StatRange(this.StatOf(SubStr(stat.en, 5) " Regen"), "Identification", true)
+        own := false, regen := false
+        for v in this.ParseNumber(rest, false).vals {
+            own := own || (IsObject(r) && v >= r[1] - 0.05 && v <= r[2] + 0.05)
+            regen := regen || (IsObject(g) && v >= g[1] - 0.05 && v <= g[2] + 0.05)
+        }
+        return own || (!regen && RegExMatch(rest, "\d") && this.Ini("Ziele", "Grenzen", "1") = "0")
     }
 
     static BetterOther(line, stat) {
@@ -1595,7 +1706,7 @@ AutoHoehe=800
             s := p[2]
             try s := Min(s, (this.OcrLib().MaxImageDimension - 10) / Max(this.LastRect[3], this.LastRect[4]))
             text := ""
-            try text := this.SectionText(p[1] = "hell" ? this.OcrBright(this.LastRect, s, p[3]) : this.OcrRect(this.LastRect, s, p[3], p[4]))
+            try text := this.SectionText(p[1] = "hell" ? this.OcrBright(this.LastRect, s, p[3]) : this.OcrRect(this.LastRect, s, p[3], p[4]), true)
             if (this.StatKey(text, []) != "")
                 return text
             if (text != "" || !IsObject(keep))
@@ -1648,7 +1759,7 @@ AutoHoehe=800
             scale := v[1]
             try scale := Min(scale, (this.OcrLib().MaxImageDimension - 10) / Max(rect[3], rect[4]))
             try {
-                t := this.SectionText(v[2] = 2 ? this.OcrBright(rect, scale, v[3]) : this.OcrRect(rect, scale, v[2], v[3]))
+                t := this.SectionText(v[2] = 2 ? this.OcrBright(rect, scale, v[3]) : this.OcrRect(rect, scale, v[2], v[3]), true)
                 if (this.StatKey(t, targets) != "")
                     texts.Push(t)
             }
@@ -1660,13 +1771,15 @@ AutoHoehe=800
     ; Abschnitte gesetzt (Standard "Awakened|Identification"), nur die Zeilen unter
     ; diesen Überschriften bis zur nächsten "[...]"-Überschrift. Jeder Abschnitt
     ; beginnt im Ergebnis mit einer Markierungszeile "§Name".
-    static SectionText(res) {
+    static SectionText(res, onScreen := false) {
         this.LastAnchor := ""
         sects := this.Sects()
         all := []
         for ln in res.Lines {
             try br := ln.BoundingRect
             catch
+                continue
+            if (onScreen && this.OwnText(br))
                 continue
             all.Push({t: ln.Text, x: br.x, y: br.y, w: br.w, h: br.h})
         }
@@ -1934,7 +2047,7 @@ AutoHoehe=800
                     agree++
             }
         }
-        Cmp(v) => (t.op = ">=") ? (v >= t.val) : (t.op = "<=") ? (v <= t.val) : (v = t.val)
+        Cmp(v) => this.Fits(v, t)
         if (box >= 1 && box >= top)
             return {state: Cmp(box) ? "hit" : "miss", show: String(box)}
         if (top < 1)
@@ -1981,7 +2094,7 @@ AutoHoehe=800
         for s in this.Stats()
             if (s.en != "Slots")
                 for n in s.names
-                    if this.FindName(t, n, true)
+                    if (StrLen(n) <= 2 ? RegExMatch(t, "i)^\W*(?:\p{L}{2,3}\s)?" n "\s*[+]\s?\d") : this.FindName(t, n, true))
                         return true
         return false
     }
@@ -2241,7 +2354,7 @@ AutoHoehe=800
                 num := this.ParseNumber(SubStr(line, p), InStr(cur, "Awak"), this.HardMax(t.stat, cur), this.StatRange(t.stat, cur))
                 yes := 0
                 for v in num.vals
-                    yes += (t.op = ">=") ? (v >= t.val) : (t.op = "<=") ? (v <= t.val) : (Abs(v - t.val) < 0.0001)
+                    yes += this.Fits(v, t)
                 st := !num.vals.Length ? "unsure" : yes = num.vals.Length ? "hit" : yes ? "unsure" : "miss"
                 ; kommt der Stat mehrfach vor (zwei Abschnitte), zählt der beste
                 if (rank[st] > rank[best.state])
@@ -2274,7 +2387,7 @@ AutoHoehe=800
                         continue
                     num := this.ParseNumber(m[2], InStr(cur, "Awak"), this.HardMax(t.stat, cur), this.StatRange(t.stat, cur))
                     for v in num.vals
-                        if ((t.op = ">=") ? (v >= t.val) : (t.op = "<=") ? (v <= t.val) : (Abs(v - t.val) < 0.0001))
+                        if this.Fits(v, t)
                             return {state: "unsure", show: m[1] " " RTrim(num.show, "?") "?"}
                 }
             }
@@ -2312,7 +2425,7 @@ AutoHoehe=800
     static Evaluate(texts, targets) {
         if !(texts is Array)
             texts := [texts]
-        hits := 0, open := 0, optional := 0, mustMiss := 0, mustOpen := 0, allNone := true, summary := "", detail := ""
+        hits := 0, open := 0, optional := 0, mustMiss := 0, mustOpen := 0, allNone := true, summary := "", detail := "", goals := []
         for t in targets {
             cnt := Map("hit", 0, "miss", 0, "unsure", 0, "none", 0)
             cln := Map("hit", 0, "miss", 0, "unsure", 0, "none", 0)
@@ -2351,18 +2464,98 @@ AutoHoehe=800
             else
                 optional++, hits += (state = "hit"), open += (state = "unsure")
             shown := cshow != "" ? cshow : show != "" ? show : "?"
+            goals.Push({t: t, state: state, show: shown})
             if (IsObject(t.skills) && t.skills.Length > 1)
                 shown .= " (" t.skills.Length " möglich)"
             label := (t.must ? "!" : "") (t.sect != "" ? t.sect ": " : "") t.names[1]
             summary .= label "=" shown "  "
             detail .= label ": " (state = "none" ? "nicht gefunden" : shown)
-                . "   (Ziel " t.op " " t.val ")   " (state = "hit" ? "OK" : state = "unsure" ? "UNKLAR" : "--") "`n"
+                . "   (Ziel " this.GoalText(t) ")   " (state = "hit" ? "OK" : state = "unsure" ? "UNKLAR" : "--") "`n"
         }
         need := (this.Ini("Ziele", "Modus", "alle") = "mindestens")
             ? Min(optional, Integer(this.Ini("Ziele", "MindestTreffer", "1"))) : optional
         ok := !mustMiss && !mustOpen && hits >= need
         return {ok: ok, unsure: !ok && !mustMiss && hits + open >= need, allNone: allNone,
-            summary: Trim(summary), detail: detail}
+            summary: Trim(summary), detail: detail, goals: goals, need: need}
+    }
+
+    ; ------------------------------------------------------------------ Log im Programm
+    ; eine Zeile fürs Log-Feld (Callback OnLog), z. B. "[0019] Nur 3 Slots, brauche 4 | Tooltip nach 1066 ms, 2x gehovert"
+    static Say(txt, no := 0) {
+        if this.OnLog
+            try this.OnLog.Call((no ? Format("[{:04}] ", no) : "") txt)
+    }
+
+    ; "Tooltip nach 1066 ms, 2x gehovert" (Zeit seit dem Klick auf Enhance)
+    static TipInfo() {
+        return " | Tooltip nach " this.TipMs " ms, " this.HoverCnt "x gehovert"
+    }
+
+    static GoalName(t) {
+        if IsObject(t.skills)
+            return "Skill"
+        return (t.sect != "" ? t.sect ": " : "") (IsObject(t.stat) ? t.stat.en : t.names[1])
+    }
+
+    ; "Critical Power 9 bis 11", "Slots ab 4" - für die Startzeile
+    static GoalShort(t) {
+        if IsObject(t.skills)
+            return "Skill " this.List(t.skills, " / ")
+        n := this.GoalName(t), v := Format("{:g}", t.val)
+        return (t.must ? "!" : "") n (t.op = "bis" ? " " this.GoalText(t) : t.op = ">=" ? " ab " v : t.op = "<=" ? " bis " v : " genau " v)
+    }
+
+    static List(arr, sep) {
+        out := ""
+        for v in arr
+            out .= (A_Index = 1 ? "" : sep) v
+        return out
+    }
+
+    ; "brauche 4", "brauche 9 bis 11", ...
+    static Need(t) {
+        v := Format("{:g}", t.val)
+        return t.op = "bis" ? "brauche " this.GoalText(t) : t.op = ">=" ? "brauche " v : t.op = "<=" ? "brauche höchstens " v : "brauche genau " v
+    }
+
+    ; Kurzer Grund, warum weitergerollt wird: was fehlt und (in Klammern) was schon passt
+    static Reason(e, texts) {
+        bad := [], good := [], twice := false
+        for g in e.goals {
+            t := g.t, n := this.GoalName(t), slots := this.IsSlotTarget(t)
+            if (g.state = "hit") {
+                good.Push(IsObject(t.skills) ? "Skill " g.show : n " " g.show)
+                continue
+            }
+            twice := twice || !slots
+            if (g.state = "unsure")
+                bad.Push(n " unklar (" g.show ")")
+            else if IsObject(t.skills)
+                bad.Push("Kein Wunsch-Skill gefunden (" t.skills.Length " geprüft): " this.List(t.skills, ", ") (g.show = "keiner" ? " (kein Skill im Tooltip)" : " (im Tooltip: " g.show ")"))
+            else if slots
+                bad.Push((t.op = ">=" ? "Nur " : "") g.show " Slots, " this.Need(t))
+            else if (g.state = "none")
+                bad.Push(n " fehlt")
+            else
+                bad.Push(n " " (t.op = ">=" ? "nur " : "") g.show ", " this.Need(t))
+        }
+        out := this.List(bad, "  ·  ")
+        if (this.Ini("Ziele", "Modus", "alle") = "mindestens")
+            out := "Nur " good.Length " von " e.need " nötigen Zielen: " out
+        if !bad.Length
+            return this.List(good, ", ")
+        if good.Length
+            out .= "  (passt: " this.List(good, ", ") ")"
+        return out (twice && texts.Length >= 2 ? " [Zweitlesung bestätigt]" : "")
+    }
+
+    ; Zeile der Texterkennung, die in einem eigenen Fenster steht (Log, Zielliste ...)? Im Hintergrund-Modus
+    ; wird nur das Spielfenster gelesen, dort kann das nicht vorkommen.
+    static OwnText(br) {
+        if IsObject(this.Dev)
+            return false
+        h := this.RootAt([Round(br.x + br.w / 2), Round(br.y + br.h / 2)])
+        return h && this.IsOwnWindow(h)
     }
 
     ; ------------------------------------------------------------------ Maus
@@ -2431,6 +2624,7 @@ AutoHoehe=800
     static Hover(p, n := 0) {
         static dirs := [[-40, 40], [-46, 4], [-34, -38], [2, -46], [-56, 20]]
         static offs := [[0, 0], [4, 3], [-4, -3], [5, -4], [-5, 4]]
+        this.HoverCnt++
         CoordMode("Mouse", "Screen")
         k := Mod(n, dirs.Length) + 1
         dx := dirs[k][1], dy := dirs[k][2], x := p[1] + offs[k][1], y := p[2] + offs[k][2]
@@ -2696,6 +2890,10 @@ AutoHoehe=800
             logFile := this.LogDir "\run_" FormatTime(, "yyyyMMdd_HHmmss") ".txt"
             FileAppend("# " this.ArtName(this.Art()) "`n" (IsObject(this.Dev) ? "# " this.Dev.Info() "`n" : ""), logFile, "UTF-8")
             result := "Maximale Versuche (" maxTries ") erreicht."
+            wanted := []
+            for t in targets
+                wanted.Push(this.GoalShort(t))
+            this.Say("Start " FormatTime(, "HH:mm:ss") "  ·  " this.ArtName(this.Art()) (IsObject(this.Dev) ? "  ·  im Hintergrund" : "") "  ·  gesucht: " this.List(wanted, ", "))
 
             ; Startverzögerung (in 100-ms-Schritten, damit Stopp sofort greift)
             endT := this.Tick() + this.StartDelay
@@ -2733,9 +2931,11 @@ AutoHoehe=800
                     warn := true
                     result := why "`nAngehalten nach " (no - 1) " Versuchen."
                     FileAppend("[" no "] " why "  -> angehalten`n", logFile, "UTF-8")
+                    this.Say(StrReplace(why, "`n", " ") " Angehalten.", no)
                     break
                 }
                 this.Status("Erweckung " no " / " (unlimited ? "∞" : maxTries) (same ? "   (keine Änderung, Anlauf " same + 1 " / " maxSame ")" : ""))
+                this.HoverCnt := 0, t0 := this.Tick()
                 this.RunSteps(steps, same)
                 if this.StopReq {
                     result := "Gestoppt bei Versuch " no "."
@@ -2745,9 +2945,10 @@ AutoHoehe=800
                 ; Erst weiter, wenn wirklich Stats gelesen wurden (und bei waitChg neue).
                 ; Eine leere Lesung zählt NIE als Änderung.
                 r := this.ReadTip(prevTexts, targets, waitChg, same ? Min(maxWait, 3000) + 250 * same : maxWait, maxMiss)
-                text := r.text, key := r.key
+                text := r.text, key := r.key, this.TipMs := this.Tick() - t0
                 if (key = "") {
                     FileAppend("[" no "] NICHT LESBAR nach " r.hovers " Anfahrten  -> angehalten`n", logFile, "UTF-8")
+                    this.Say("Tooltip nicht lesbar, angehalten | nach " this.TipMs " ms, " this.HoverCnt "x gehovert", no)
                     if this.StopReq
                         result := "Gestoppt bei Versuch " no " (Werte nicht gelesen)."
                     else if (IsObject(this.Dev) && !this.Dev.Alive()) {
@@ -2768,11 +2969,13 @@ AutoHoehe=800
                     ; je kürzer der Abstand zur letzten Lesung, desto sicherer ist nichts Neues da.
                     same++
                     FileAppend("[" no "] keine Änderung, Anlauf " same " / " maxSame "`n", logFile, "UTF-8")
+                    this.Say("Keine Änderung nach dem Klick, Anlauf " same " von " maxSame " | " this.TipMs " ms gewartet, " this.HoverCnt "x gehovert", no)
                     ; sicherheitshalber trotzdem prüfen: sieht es nach Treffer aus, wird ganz normal nachgelesen
                     e := this.Evaluate([text], targets)
                     if (e.ok || e.unsure) {
                         texts := this.ReadMore(text, targets), e := this.Evaluate(texts, targets)
                         if (e.ok || e.unsure) {
+                            this.Say((e.ok ? "TREFFER: " : "UNKLAR, angehalten: ") this.Reason(e, texts) this.TipInfo(), no)
                             found := e.ok, warn := !e.ok
                             result := (e.ok ? "ZIELWERTE ERREICHT nach " no " Versuchen!" : "WERT UNKLAR bei Versuch " no " – angehalten, bitte selbst prüfen:") "`n`n" e.detail
                             break
@@ -2801,6 +3004,7 @@ AutoHoehe=800
                 for t in texts
                     entry .= "    " A_Index ": " StrReplace(StrReplace(t, "`r"), "`n", " | ") "`n"
                 FileAppend(entry, logFile, "UTF-8")
+                this.Say((e.ok ? "TREFFER: " : e.unsure ? "UNKLAR, angehalten: " : "") this.Reason(e, texts) this.TipInfo(), no)
 
                 if e.ok {
                     found := true
@@ -2823,6 +3027,7 @@ AutoHoehe=800
         }
         this.Running := false
         this.HoverAt := ""
+        this.Say("Ende " FormatTime(, "HH:mm:ss") "  ·  " RTrim(StrSplit(result, "`n", "`r")[1]))
         this.Status("")
         if warn
             SoundBeep(500, 900)
