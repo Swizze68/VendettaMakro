@@ -279,7 +279,7 @@ AutoHoehe=800
             must := SubStr(LTrim(namePart), 1, 1) = "!"
             if must
                 namePart := LTrim(namePart, " !")
-            if RegExMatch(namePart, "^\s*([^:|]+?)\s*:\s*(.+)$", &ms)
+            if (!RegExMatch(namePart, "i)^\s*skill\s") && RegExMatch(namePart, "^\s*([^:|]+?)\s*:\s*(.+)$", &ms))
                 sect := ms[1], namePart := ms[2]
             names := []
             for n in StrSplit(namePart, "|")
@@ -471,35 +471,35 @@ AutoHoehe=800
         c := "Slots"
         add(c, "Slots", "Leere Slots", [4, ""], "Slot", "Empty Slots", "Freie Slots", "Empty")
         c := "Kritisch / Critical"
-        add(c, "Critical Power", "Kritische Kraft", [8, 15], "Crit Power", "Crit. Power", "Krit. Kraft", "Kritische Stärke", "Krit. Stärke")
-        add(c, "Critical Rate", "Kritische Rate", [5, 4], "Crit Rate", "Crit. Rate", "Krit. Rate", "Kritische Trefferrate")
+        add(c, "Critical Power", "Krit. Trefferstärke", [8, 15], "Crit Power", "Crit. Power", "Krit. Kraft", "Kritische Stärke", "Krit. Stärke", "Kritische Kraft")
+        add(c, "Critical Rate", "Krit. Trefferrate", [5, 4], "Crit Rate", "Crit. Rate", "Krit. Rate", "Kritische Trefferrate", "Kritische Rate", "Krit. Chance")
         c := "Attribute / Attributes"
         add(c, "Strength", "Stärke", [28, 30], "STR")
         add(c, "Vitality", "Vitalität", [28, 30], "VIT")
         add(c, "Dexterity", "Geschicklichkeit", [28, 30], "DEX")
-        add(c, "Agility", "Beweglichkeit", [28, 30], "AGI")
+        add(c, "Agility", "Gewandtheit", [28, 30], "AGI", "Beweglichkeit")
         add(c, "Int.", "Intelligenz", [28, 30], "Intelligence", "INT")
-        add(c, "Wisdom", "Weisheit", [28, 30], "WIS")
+        add(c, "Wisdom", "Willenskraft", [28, 30], "WIS", "Weisheit")
         add(c, "Luck", "Glück", "", "LUK")
         c := "Angriff / Attack"
-        add(c, "P. Atk", "P. Angriff", [250, ""], "Physical Attack", "Phys. Atk", "Phys. Angriff", "Physischer Angriff")
-        add(c, "M. Atk", "M. Angriff", [160, ""], "Magic Attack", "Mag. Atk", "Mag. Angriff", "Magischer Angriff")
-        add(c, "P. Ignore", "P. Ignorieren", [480, ""], "Physical Ignore", "Phys. Ignorieren")
-        add(c, "M. Ignore", "M. Ignorieren", "", "Magic Ignore", "Mag. Ignorieren")
+        add(c, "P. Atk", "P. Ang.", [250, ""], "Physical Attack", "Phys. Atk", "Phys. Angriff", "Physischer Angriff", "P. Angriff")
+        add(c, "M. Atk", "M. Ang.", [160, ""], "Magic Attack", "Mag. Atk", "Mag. Angriff", "Magischer Angriff", "M. Angriff")
+        add(c, "P. Ignore", "P. Abw. ign.", [480, ""], "Physical Ignore", "Phys. Ignorieren", "P. Ignorieren", "P. Abw ignorieren")
+        add(c, "M. Ignore", "M. Abw. ign.", "", "Magic Ignore", "Mag. Ignorieren", "M. Ignorieren", "M. Abw ignorieren")
         c := "Genauigkeit / Accuracy"
         add(c, "Accuracy", "Genauigkeit", [200, 40], "Acc")
-        add(c, "M. Acc", "M. Genauigkeit", [190, 40], "M. Accuracy", "Magic Accuracy", "Mag. Genauigkeit")
+        add(c, "M. Acc", "M. Genauigkeit", [190, 40], "M. Accuracy", "Magic Accuracy", "Mag. Genauigkeit", "M. Gen.")
         c := "Verteidigung / Defense"
-        add(c, "P. Def", "P. Verteidigung", [130, ""], "Physical Defense", "Phys. Def", "P. Vert", "Phys. Verteidigung")
-        add(c, "M. Def", "M. Verteidigung", [95, ""], "Magic Defense", "Mag. Def", "M. Vert", "Mag. Verteidigung")
-        add(c, "Evasion", "Ausweichen", "", "Eva", "Ausweichrate")
-        add(c, "Magic Resist", "Magieresistenz", ["", 12], "M. Res", "M. Resist", "Magic Resistance", "M. Resistenz")
-        add(c, "Block Rate", "Blockrate", "", "Block Chance", "Blockchance")
-        add(c, "Block Def", "Blockverteidigung", "", "Block Defense", "Block Power")
+        add(c, "P. Def", "P. Abwehr", [130, ""], "Physical Defense", "Phys. Def", "P. Vert", "Phys. Verteidigung", "P. Verteidigung", "P. Abw.")
+        add(c, "M. Def", "M. Abwehr", [95, ""], "Magic Defense", "Mag. Def", "M. Vert", "Mag. Verteidigung", "M. Verteidigung", "M. Abw.")
+        add(c, "Evasion", "Reflex", "", "Eva", "Ausweichrate", "Ausweichen")
+        add(c, "Magic Resist", "M. Resistenz", ["", 12], "M. Res", "M. Resist", "Magic Resistance", "M. Resistenz", "Magieresistenz")
+        add(c, "Block Rate", "Block Chance", "", "Block Chance", "Blockchance", "Blockrate", "Block Per")
+        add(c, "Block Def", "Block P. Abwehr", "", "Block Defense", "Block Power", "Blockverteidigung")
         c := "Tempo / Speed"
-        add(c, "Atk Spd", "Angriffstempo", [8, 12], "Attack Speed", "Atk Speed", "Angriffsgeschwindigkeit", "ASPD")
-        add(c, "Cast Spd", "Zaubertempo", [8, ""], "Casting Speed", "Cast Speed", "Zaubergeschwindigkeit", "CSPD")
-        add(c, "Mov Spd", "Lauftempo", ["", 10], "Move Speed", "Movement Speed", "Mov Speed", "Bewegungstempo", "Laufgeschwindigkeit", "Bewegungsgeschwindigkeit")
+        add(c, "Atk Spd", "Ang. Geschw.", [8, 12], "Attack Speed", "Atk Speed", "Angriffsgeschwindigkeit", "ASPD", "Angriffstempo", "Ang. Ges.")
+        add(c, "Cast Spd", "Zaubergeschw.", [8, ""], "Casting Speed", "Cast Speed", "Zaubergeschwindigkeit", "CSPD", "Zaubertempo", "Zauber Ges")
+        add(c, "Mov Spd", "Geschwindigkeit", ["", 10], "Move Speed", "Movement Speed", "Mov Speed", "Bewegungstempo", "Laufgeschwindigkeit", "Bewegungsgeschwindigkeit", "Lauftempo", "Bewegungs Ges")
         add(c, "Cooldown", "Abklingzeit", "", "Cooldown Reduction", "Cool Down", "Abklingzeitverkürzung")
         c := "Leben & Mana / HP & MP"
         add(c, "MAX HP", "Max. LP", "", "HP Max", "Maximale LP", "Leben")
@@ -511,7 +511,7 @@ AutoHoehe=800
         return list
     }
 
-    ; "Kritische Kraft  ·  Critical Power"
+    ; "Krit. Trefferstärke  ·  Critical Power"
     static StatLabel(s) {
         return s.de "  ·  " s.en
     }
@@ -565,8 +565,8 @@ AutoHoehe=800
         return art = "Awakened" ? s.aval : s.val
     }
 
-    ; größter möglicher Wert in diesem Abschnitt ("" = unbekannt)
-    static StatMax(s, sect) {
+    ; feste Obergrenze in diesem Abschnitt ("" = keine), gilt immer
+    static HardMax(s, sect) {
         if !IsObject(s)
             return ""
         if (s.en = "Slots")
@@ -574,6 +574,43 @@ AutoHoehe=800
         if (s.en = "Critical Power" && InStr(sect, "Ident"))
             return 11
         return ""
+    }
+
+    ; [kleinster, größter] Wert bei der Identifikation, aus RandomItemOptionResource (Gruppen 100, 101, 103, 259/260),
+    ; an 1143 gelesenen Werten geprüft. "" = unbekannt. Andere Item-Arten können andere Bereiche haben:
+    ; dafür lässt sich die Prüfung in der .ini mit [Ziele] Grenzen=0 abschalten.
+    static StatRange(s, sect, always := false) {
+        static r := Map("Critical Power", [3, 11], "Critical Rate", [3, 9], "P. Atk", [233, 322], "M. Atk", [133, 211],
+            "P. Ignore", [470, 510], "M. Ignore", [360, 400], "Accuracy", [110, 300], "M. Acc", [110, 300],
+            "Atk Spd", [5, 10], "Cast Spd", [5, 10], "Strength", [23, 32], "Vitality", [23, 32], "Dexterity", [23, 32],
+            "Agility", [23, 32], "Int.", [23, 32], "Wisdom", [23, 32], "P. Def", [97.3, 143.5], "M. Def", [69.8, 102.9])
+        if (!IsObject(s) || !InStr(sect, "Ident") || !r.Has(s.en) || (!always && this.Ini("Ziele", "Grenzen", "1") = "0"))
+            return ""
+        return r[s.en]
+    }
+
+    ; Nachschlageliste für das Fenster "Min/Max-Werte": [{title, rows: [{en, de, min, max}]}].
+    ; Die Bereiche des zweiten Blocks (Gruppen 102, 104, 105) sind nicht an Logs geprüft
+    ; und werden beim Auswerten nicht benutzt.
+    static RangeList() {
+        own := [], other := []
+        for s in this.Stats()
+            if IsObject(r := this.StatRange(s, "Identification", true))
+                own.Push({en: s.en, de: s.de, min: r[1], max: r[2]})
+        own.Push({en: "Slots", de: "Leere Slots", min: 2, max: 4}, {en: "Skill", de: "genau ein Skill", min: 1, max: 1})
+        for r in [["P. Def", 470, 510], ["M. Def", 360, 400], ["Evasion", 140, 178], ["Magic Resist", 140, 178], ["Block Rate", 11, 19],
+            ["Block Def", 145, 201], ["Mov Spd", 10, 20], ["MAX HP", 900, 1000], ["MAX MP", 500, 600], ["HP Regen", 120, 150], ["MP Regen", 100, 130]]
+            other.Push({en: r[1], de: this.StatOf(r[1]).de, min: r[2], max: r[3]})
+        return [{title: "Dein Item (geprüft)", rows: own}, {title: "Andere Items (nicht geprüft)", rows: other}]
+    }
+
+    ; größter möglicher Wert eines Ziels ("" = unbekannt). P. Def und M. Def hängen vom Item ab.
+    static StatMax(s, sect) {
+        mx := this.HardMax(s, sect)
+        if (mx != "" || !IsObject(s) || s.en = "P. Def" || s.en = "M. Def")
+            return mx
+        rg := this.StatRange(s, sect)
+        return IsObject(rg) ? rg[2] : ""
     }
 
     ; Warum dieses Ziel nie erreicht werden kann ("" = erreichbar)
@@ -594,6 +631,7 @@ AutoHoehe=800
                 return ""
             msg := (t.stat.en = "Slots" && !mx) ? "Bei der Erweckung (Awakened Bonus) gibt es keine Slots."
                 : t.stat.de " kann höchstens " mx " sein, verlangt ist " t.val "."
+                . (this.HardMax(t.stat, s) = "" ? " (Anderes Item? In der .ini unter [Ziele] Grenzen=0 setzen.)" : "")
         }
         return msg
     }
@@ -649,46 +687,644 @@ AutoHoehe=800
 
     ; ------------------------------------------------------------------ Skills
     ; Skill unten im Tooltip ("Slayer:" / "+1 Phase Blades"), nur bei der Identifikation.
-    ; Liste aus den Logs, nach Klassen. Neue Skills hier ergänzen - ein Ziel darf aber
-    ; auch einen Skill nennen, der hier noch fehlt.
+    ; Welche Skills je Klasse möglich sind, stammt aus den Spieldateien (RandomItemOption 290-304,
+    ; ItemEffect, Skill, String). Ein Ziel darf aber auch einen Skill nennen, der hier fehlt.
+    static Classes() {
+        static list := [
+            {id: "BE", en: "Berserker", de: "Berserker", race: "Gaia"},
+            {id: "MA", en: "Marksman", de: "Meisterschütze", race: "Gaia"},
+            {id: "MG", en: "Magus", de: "Erzdruide", race: "Gaia"},
+            {id: "WK", en: "War Kahuna", de: "Seher", race: "Gaia"},
+            {id: "BM", en: "Beast Master", de: "Bestienmeister", race: "Gaia"},
+            {id: "TE", en: "Templar", de: "Templer", race: "Deva"},
+            {id: "ME", en: "Mercenary", de: "Kreuzritter", race: "Deva"},
+            {id: "CA", en: "Cardinal", de: "Erzbischof", race: "Deva"},
+            {id: "OR", en: "Oracle", de: "Hohepriester", race: "Deva"},
+            {id: "MB", en: "Master Breeder", de: "Kreaturenmeister", race: "Deva"},
+            {id: "SL", en: "Slayer", de: "Schattenklinge", race: "Asura"},
+            {id: "DE", en: "Deadeye", de: "Schattenjäger", race: "Asura"},
+            {id: "VM", en: "Void Mage", de: "Lich", race: "Asura"},
+            {id: "CO", en: "Corruptor", de: "Hexenmeister", race: "Asura"},
+            {id: "OV", en: "Overlord", de: "Okkultist", race: "Asura"}]
+        return list
+    }
+
+    ; alle Skills: {name (englisch), de, classes, master, fold, foldDe}
     static Skills() {
         static list := ""
         if IsObject(list)
             return list
         list := []
-        add(cls, names*) {
-            for n in names
-                list.Push({name: n, cls: cls, fold: this.FoldSkill(n)})
+        for line in StrSplit(this.SkillTable(), "`n", "`r") {
+            f := StrSplit(line, "|")
+            if (f.Length = 4)
+                list.Push({name: f[3], de: f[4], classes: StrSplit(f[1], ","), master: f[2] = "1",
+                    fold: this.FoldSkill(f[3]), foldDe: this.FoldSkill(f[4])})
         }
-        add("Slayer", "After Image", "Dark Binding", "Death's Respite", "Debilitating Blows", "Dusk Gaze", "Gloam Aura", "Hellstorm",
-            "Pact With Darkness", "Phase Blades", "Poison Mastery", "Shadowforged Plating", "Short Fuse", "Surefooted", "Surge of Adrenaline",
-            "Twilight Strike", "Unshakable")
-        add("Assassin", "Apocalypse", "Blinding Dust", "Cloak of Shadow", "Crimson Turbulence", "Deadly Dancing", "Distortion of Rage",
-            "Fatal Wave", "React", "Shadow Crash", "Shadow Rush", "Shadow Stab", "Shadow Wound", "Sonic Blade", "Sonic Cross")
-        add("Assassin, Shadow Hunter", "Sudden Rush")
-        add("Strider", "Assassin Impact", "Bloody Blade", "Dark Spiralarrow", "Drain Arrow", "Head Breaker", "Oblivion", "Quick Pace", "Sleeping Dust")
-        add("Strider, Sorcerer", "Charge Stab", "Concentration", "Dark Strike")
         return list
+    }
+
+    ; Skills einer Klasse, alphabetisch: erst die der Vorklassen, dann die der Meisterklasse
+    static ClassSkills(id) {
+        static cache := Map()
+        if cache.Has(id)
+            return cache[id]
+        out := []
+        for m in [false, true] {
+            names := "", map1 := Map()
+            for s in this.Skills()
+                if (s.master = m && this.HasClass(s, id))
+                    names .= s.name "`n", map1[s.name] := s
+            for n in StrSplit(Sort(RTrim(names, "`n")), "`n")
+                if (n != "")
+                    out.Push(map1[n])
+        }
+        return cache[id] := out
+    }
+
+    static HasClass(s, id) {
+        for c in s.classes
+            if (c = id)
+                return true
+        return false
+    }
+
+    ; Skills, die neben den genannten auf demselben Item vorkommen können: alle Skills der
+    ; Klassen, die eines der Ziele haben. Unbekannter Skill -> alle.
+    static SkillPool(names) {
+        static cache := Map()
+        key := ""
+        for n in names
+            key .= n "|"
+        if cache.Has(key)
+            return cache[key]
+        ids := Map()
+        for n in names {
+            known := false
+            for s in this.Skills()
+                if (s.name = n) {
+                    known := true
+                    for c in s.classes
+                        ids[c] := true
+                }
+            if !known
+                return cache[key] := this.Skills()
+        }
+        out := []
+        for s in this.Skills()
+            for c in s.classes
+                if ids.Has(c) {
+                    out.Push(s)
+                    break
+                }
+        return cache[key] := out
+    }
+
+    ; Klassen|Meisterskill (1/0)|englisch|deutsch - neue Skills hier ergänzen
+    static SkillTable() {
+        return "
+        (LTrim
+            BE|0|Barbarian Rage|Barbarenwut
+            BE|0|Blasting Rock Cut|Felsensprenger
+            BE|0|Earth Shaker|Erdrüttler
+            BE|0|Energy Bomb|Bombensphäre
+            BE,MA|0|Energy Charge|Energieaufladung
+            BE,MA|0|Energy Mastery|Sphärenmeisterung
+            BE|0|Essence of Fire|Feueressenz
+            BE|0|Essence of Invulnerability|Heldenessenz
+            BE|0|Essence of Thunder|Donneressenz
+            BE|0|Hellfire Flame|Höllenfeuer
+            BE|0|Log Split|Holzspalter
+            BE,MA|0|Provocation|Provokation
+            BE|0|Shuddering Flame|Schaudernde Flamme
+            BE|0|Spinning Blow|Rotierender Hieb
+            BE|0|Spiracle Cannon|Sphärenschuss
+            BE,MA|0|Spiracle Charge|Sphärenaufladung
+            BE,MA|0|Spiracle of Vitality|Sphäre der Gesundheit
+            BE|0|Storming Serial Cut|Stürmender Kettenangriff
+            BE|0|Thunderbolt Wind Cut|Sturmklingen
+            BE,BM|0|Wave Cut|Wellenschnitt
+            BE|0|Whirlwind Assault|Wirbelsturm
+            BE|0|Wind Cut|Windhieb
+            BE|1|Armor of Protection|Rüstung des Schutzes
+            BE|1|Berserker Rage|Wut des Berserkers
+            BE|1|Blind Fury|Verb. Axt aus Licht und Schatten
+            BE,MA|1|Blood Rush|Verb. Sphäre des Djinni
+            BE|1|Fatal Charge|Fatale Sphäre
+            BE|1|Final Defense|Göttliche Einheit: Schutz
+            BE|1|Shield Barrier|Einheitliche Verteidigung
+            BE|1|Sphere of the Berserk|Sphäre des Berserkers
+            BE|1|Zephyr Strike|Windschlitzer
+            MA|0|Arrow of Delay|Verzögerungspfeil
+            MA|0|Double Shot|Doppelschuss
+            MA|0|Essence of Steel|Stählerne Essenz
+            MA|0|Fire Pillar Shot|Feuersäulenschuss
+            MA|0|Freezing Arrow|Frostpfeil
+            MA|0|Heat Shot|Hitzeschuss
+            MA|0|Icicle Snare|Eiszapfenfalle
+            MA|0|Lightning Fury|Blitzwut
+            MA|0|Loading Restrain|Hinderungspfeil
+            MA|0|Mysterious Energy|Mysteriöse Energie
+            MA|0|Penetrating Shot|Durchdringender Schuss
+            MA|0|Poison Arrow|Giftpfeil
+            MA|0|Resonance Shockwave|Schockschuss
+            MA|0|Snare of Corrosion|Zersetzungsfalle
+            MA|0|Snare of Lightning|Blitzfesseln
+            MA|0|Spiracle Shock Shot|Schocksphäre
+            MA|0|Steel Cage|Stahlkäfig
+            MA|0|Trap of Flame|Flammenfalle
+            MA|0|Vision of Prey|Vision des Opfers
+            MA|1|Archer Training|Meisterschützen-Ausbildung
+            MA|1|Effortless Skill|Sphärenzirkulation
+            MA|1|Frozen Armor|Frostrüstung
+            MA|1|Natural Leader|Verb. Segen des Schützen
+            MA|1|Prey Upon the Weak|Tödlicher Schuss
+            MA|1|Rebound|Instinkt der Sphären
+            MA|1|Spiracle of Agility|Sphäre der Beweglichkeit
+            MA|1|Spiracle of Dexterity|Sphäre der Geschicklichkeit
+            MA|1|Strategic Agility|Akrobatik
+            MA|1|Tireless|Verb. Meister der Sphären
+            MA|1|Victory Cheer|Mana-Regeneration
+            MG,WK|0|Chainsickle Wind|Kettensichel
+            MG,WK|0|Crystalizing Water Spheres|Kristallisierte Wassersphären
+            MG|0|Curse of Yak|Fluch des Yaks
+            MG,WK|0|Dark Water Seal|Höllensiegel
+            MG,WK|0|Enchant Weapon: Earth|Waffenzauber: Erde
+            MG,WK|0|Enchant Weapon: Fire|Waffenzauber: Feuer
+            MG,WK|0|Enchant Weapon: Lightning|Waffenzauber: Blitz
+            MG,WK|0|Enchant Weapon: Water|Waffenzauber: Wasser
+            MG|0|Essence of Life|Lebensessenz
+            MG|0|Eternal Pillar of Fire|Unaufhörliche Feuersäule
+            MG|0|Explosion of Petrifaction|Versteinernde Explosion
+            MG,WK|0|Fireshield|Feuerschild
+            MG,WK|0|Force of Sacred Fire|Kraft des Feuers
+            MG|0|Gale of Reflection|Stürmischer Spiegel
+            MG,WK|0|Huge Rock Fall|Großer Steinschlag
+            MG|0|Poison Healing|Giftheilung
+            MG,WK|0|Recklessness of Earth|Wagemut der Erde
+            MG,WK|0|Recklessness of Fire|Wagemut des Feuers
+            MG,WK|0|Recklessness of Thunder|Wagemut des Donners
+            MG,WK|0|Recklessness of Water|Wagemut des Wassers
+            MG|0|Reflection of the Soul|Spiegelung der Seele
+            MG,WK|0|Restoring Purified Water|Heiliges Wasser
+            MG|0|Resurrection Sorcery|Auferstehung
+            MG,WK|0|Rock Energy|Energie des Felsens
+            MG|0|Root of Mother Nature|Wurzel von Mutter Natur
+            MG,WK|0|Scorching Flame|Sengende Flamme
+            MG,WK|0|Shackle of the Ground|Erdfessel
+            MG|0|Spear of Flame|Flammenspeer
+            MG,WK|0|Speed of the Wind|Geschwindigkeit des Windes
+            MG|0|Spirit of Restoration|Geist der Wiederherstellung
+            MG,WK|0|Support of Gust|Unterstützende Böe
+            MG|0|Tears of Gaia|Gaias Tränen
+            MG|0|Vacuum Shockwave|Vakuum-Schockwelle
+            MG|0|Yak Advent|Ankunft des Yaks
+            MG|1|Ancestral Vessel|Unterstützung des Schutzgeistes
+            MG|1|Angelic Mist|Geist der Erlösung
+            MG|1|Apostle of Nature|Apostel der Natur
+            MG,WK|1|Arcane Swell|Zirkel der Magie
+            MG|1|Bleak Squall|Stürmische Kettensichel
+            MG|1|Breath of Life|Magischer Atem
+            MG|1|Cyclone Lord's Blessing|Segen des Sturmgottes
+            MG|1|Earth and Fire|Verb. Naturgewalt und Feuersturm
+            MG|1|Earthly Presence|Abyss der Versiegelung
+            MG|1|Elemental Devotion|Verb. Heilende Böe
+            MG|1|Flamemonger|Verhängnis der sorglosen Magie
+            MG|1|Focused Gust|Konzentrierte Böe
+            MG|1|Heavenly Power|Verb. Energie des Engels
+            MG|1|Mental Link|Telepathische Kommunikation
+            MG|1|Ponder|Druidische Studien
+            MG|1|Spiritual Attunement|Magische Zeremonie
+            MG|1|Tidal Trance|Himmlische Waffenverzauberung
+            MG|1|Versatility|Natürliche Kampfmagie
+            WK|0|Gravity Amplification|Gravitationsverstärkung
+            WK|0|Huge Volcanic Eruption|Großer Vulkanausbruch
+            WK|0|Rain of the Spirits|Ätherregen
+            WK|0|Thunderstorm Slayer|Wind des Verstümmelns
+            WK|1|Beast's Wrath|Magische Schikane
+            WK|1|Blessing of Purified Water|Segen des heiligen Wassers
+            WK|1|Endless Luck|Fortunas Lächeln
+            WK|1|Exhilaration|Geübte Ruhe
+            WK|1|Expert Combatant|Verb. Durchschlagskraft
+            WK|1|Leviathan's Torrent|Reinigender Schlag
+            WK|1|Lucid Dream|Klartraum
+            WK|1|Merciless|Eruption des Glücks
+            WK|1|Nature's Rage|Wut der Natur
+            WK|1|Prismatic Soul|Smaragd-Abyss
+            WK|1|Swift Enchanter|Verb. Nervenkitzel
+            WK|1|Symbiosis|Harmonie der Magie
+            WK|1|Thicket Armor|Harmonie der Natur
+            WK|1|War Palisade|Verb. Energie des Schutzes
+            BM|0|Anger of Spirit|Wütende Seele
+            BM|0|Anger of the Wild|Wut der Wildnis
+            BM|0|Beast Disguise|Bestiengestalt
+            BM|0|Beast Shockwave|Bestiale Schockwelle
+            BM|0|Creature Breeding|Kreaturen Züchten
+            BM,MB|0|Creature HP Expansion|Kreaturen HP Erweiterung
+            BM,MB|0|Creature MP Expansion|Kreaturen MP Erweiterung
+            BM,MB|0|Creature Regeneration|Kreaturen-Regeneration
+            BM,MB,OV|0|Creature Taming|Kreatur Bändigen
+            BM|0|Harmony of Life|Harmonie des Lebens
+            BM|0|Paragon of Anger|Inbegriff der Wut
+            BM|0|Pass Damage|Schadensweiterleitung
+            BM|0|Seal of Gaia|Gaias Siegel
+            BM|0|Soothe Creature|Kreatur Beruhigen
+            BM|0|Threat of Spirit|Bedrohung des Geistes
+            BM|0|Unity of Agility|Einheit der Gewandtheit
+            BM|0|Unity of Dexterity|Einheit der Geschicklichkeit
+            BM|0|Unity of Force|Einheit der Kraft
+            BM|0|Unity of the Beast|Einheit der Bestie
+            BM|0|Unity of Vitality|Einheit der Gesundheit
+            BM|1|Aspect of the Beast|Bestialische Energie
+            BM|1|Deep Connection|Verb. Verbotene Harmonie des Lebens
+            BM|1|Determination|Verb. Sinnesschärfe des Beschwörers
+            BM|1|Domestication|Krone des Lords: Bestienmeister
+            BM|1|Feral Regeneration|Bestienmeister: Essenz des Lebens
+            BM|1|Field of Clovers|Glück der Kreaturen
+            BM|1|Frightful Howl|Bestialisches Heulen
+            BM|1|Girl Bears Four Leaf Clover|Spielzeug des Bärenmädchens
+            BM|1|Overrun|Geschwindigkeit der Bestie
+            BM|1|Pack Runner|Verb. Segen der Bestie
+            BM|1|Rend and Tear|Instinkte der Bestie
+            BM|1|Sanguine Bond|Einwandfreie Gesundheit
+            BM|1|Savage Frenzy|Wildes Biest
+            BM|1|Spirit Link|Stärke der Wildnis
+            BM,MB,OV|1|Summon Mastery|Meister der Unendlichkeit
+            TE,ME|0|Active Guard|Aktive Deckung
+            TE,ME|0|Blessing|Wohltat
+            TE,ME|0|Defense Breaker|Panzerbrecher
+            TE|0|Deflecting Shield|Ablenkender Schild
+            TE,ME|0|Divine Cluster|Göttlicher Cluster
+            TE,ME|0|Divine Cross|Göttliches Kreuz
+            TE,ME|0|Divine Flare|Göttliche Fackel
+            TE,ME|0|Divine Smash|Heiliger Schlag
+            TE|0|Hate Aura|Aura des Hasses
+            TE|0|Heaven's Madness|Kreuzzug
+            TE|0|Holy Aura|Heilige Ausstrahlung
+            TE|0|Holy Cross|Heiliges Kreuz
+            TE|0|Judgment of Heaven|Urteil des Himmels
+            TE,ME|0|Mental Breaker|Geistbrecher
+            TE,ME|0|Offense Breaker|Kraftbrecher
+            TE|0|Physical Breaker|Physischer Brecher
+            TE,ME|0|Restrain|Zurückhalten
+            TE|0|Shield Blow|Schildhieb
+            TE|0|Shield Charge|Schildsturm
+            TE|0|Shield of Revenge|Schild der Rache
+            TE|0|Shield Smash|Schildschlag
+            TE|0|Shield Strike|Schildangriff
+            TE|0|Soul Breaker|Seelenbrecher
+            TE|0|Spell Intercept|Bann Abfangen
+            TE,ME|0|Stun Mace|Schockschlag
+            TE,ME|0|Stun Mace Perfection|Schockschlag-Perfektion
+            TE|1|Crusade|Verteidigungsstellung
+            TE|1|Devout Fury|Runenmacht
+            TE|1|Frenzied Charging|Meister des Schilds
+            TE|1|Glorious Wrath|Verb. Meisterhafter Angriff
+            TE|1|Godly Protection|Heiliger Schutz
+            TE|1|Mace Mastery|Meister des Streitkolbens
+            TE|1|Master of Threatening|Meister der Bedrohung
+            TE|1|Piety|Verb. Segen der Erlösung
+            TE|1|Quick Mending|Heilende Energie
+            TE|1|Righteous Purpose|Stoßgebet
+            TE|1|Sacred Aegis|Totale Verteidigung
+            TE|1|Salvation|Verb. Licht der Erlösung
+            TE|1|Stalwart|Stärke der Meister
+            TE|1|Sword Mastery|Meister des Schwerts
+            TE|1|Thorned Shield|Dornenschild
+            TE|1|Vigor|Vitalität der Meister
+            TE|1|Zeal|Fester Glaube
+            ME|0|Diamond Edges|Diamantkanten
+            ME|0|Divine Crash|Göttlicher Zusammenstoß
+            ME|0|Divine Flash|Göttlicher Blitz
+            ME|0|Iron Blow|Eiserner Hieb
+            ME|0|Judgment Buster|Vollstrecker
+            ME|0|Judgment of the Goddess|Urteil der Göttin
+            ME|0|Light Speed|Lichtgeschwindigkeit
+            ME|0|Mighty Crash|Mächtiger Zusammenstoß
+            ME|0|Two-handed Advantage|Zweihändiger Vorteil
+            ME|0|Wild Stream|Wilder Strom
+            ME|1|Desperate Deflection|Gebundener Glaube: Ultimation
+            ME|1|Frantic Defense|Gebundener Glaube: Bestienrüstung
+            ME|1|Guiding Light|Berührung des Lichts
+            ME|1|Hawkeye|Auge des Falken
+            ME|1|Invigorating Essence|Einheitlicher Glaube
+            ME|1|Invincible Strength|Unbesiegbare Stärke
+            ME|1|Killing Spree|Göttliche Offenbarung
+            ME|1|Lust for Blood|Verb. Strahlender Aufprall
+            ME|1|No Mercy|Verb. Gnadenstoß
+            ME|1|Reckless Vivacity|Gebundener Glaube: Siegel
+            ME|1|Remorselessness|Fatale Verpflichtung
+            ME|1|Unstoppable Force|Verb. Unsterbliche Kraft
+            CA,OR|0|Acid Spray|Säurenebel
+            CA,OR|0|Acid Swamp|Säuresumpf
+            CA,OR|0|Clear Poison|Giftbeseitigung
+            CA|0|Cold Bolt|Frostblitz
+            CA,OR|0|Demonstration_Rain of Ice|Demonstration_Eisregen
+            CA|0|Divine Nova|Göttliche Nova
+            CA,OR|0|Divine Shield|Göttlicher Schild
+            CA,OR|0|Earth Spear|Erdlanze
+            CA|0|Earthquake|Erdbeben
+            CA,OR|0|Flash|Blitz
+            CA,OR|0|Frost Spear|Eislanze
+            CA,OR|0|Healing|Heilung
+            CA,OR|0|Heaven's Spear|Lichtlanze
+            CA,OR|0|Holy Blood|Heiliges Blut
+            CA,OR|0|Intelligence of Priests|Priesterliche Intelligenz
+            CA,OR|0|Rapid Healing|Schnelle Heilung
+            CA,OR|0|Restoration|Wiederherstellung
+            CA,OR|0|Resurrection|Wiederbelebung
+            CA|0|Rock Pin|Felsnadel
+            CA|0|Shining Armor|Strahlende Rüstung
+            CA,OR|0|Shining Buster|Heilige Vernichtung
+            CA,OR|0|Shining Cross|Leuchtendes Kreuz
+            CA|0|Shining Weapon|Lichtwaffe
+            CA,OR|0|Sins' Abstinence|Abstinenz der Sünde
+            CA|0|Snowslide|Lawine
+            CA,OR|0|Wisdom of Priests|Priesterliche Willenskraft
+            CA|1|Binding Ward|Zeitgeist
+            CA|1|Brisk Reprisal|Frostschlange
+            CA|1|Endless Winter|Schneeschieber
+            CA|1|Frigid Breeze|Verb. Kälteblitz
+            CA|1|Guardian Force|Verb. Schutzwall
+            CA|1|Inner Light|Inneres Licht
+            CA|1|Magical Requisition|Magische Synchronisation
+            CA|1|Mass Restoration|Kleine Massenwiederherstellung
+            CA,OR,MB|1|Mighty Energy Beat|Großer Energieschlag
+            CA|1|Rainbow Field|Regenbogen
+            CA|1|Seraphic Remedy|Engel der Heilung
+            CA|1|Sustained Restoration|Verb. Zorn des Erzbischofs
+            CA|1|Vortex Magic|Dunkle Magie
+            OR|0|Mass Bless Armor|Massen Rüstungssegen
+            OR|0|Mass Bless Weapon|Massen Waffensegen
+            OR|0|Mass Healing|Massenheilung
+            OR|0|Mass HP Regeneration|Massen HP-Regeneration
+            OR|0|Mass MP Regeneration|Massen MP-Regeneration
+            OR|0|Miracle|Wunder
+            OR|0|Touch of the Goddess|Berührung der Göttin
+            OR|1|Angel's Deception|Täuschung des Engels
+            OR|1|Dignity|Verb. Zorn Gottes
+            OR|1|Divine Recovery|Energiestrom
+            OR|1|Guardian Angel|Engel der Wiederbelebung
+            OR|1|Heavenly Grace|Himmlischer Segen
+            OR|1|Holy Protection|Göttliche Schildaura
+            OR|1|Hymn of Focus|Massen-Katzensegen
+            OR|1|Kismet|Verb. Würfelspiel
+            OR|1|Mass Repentance|Zyklus des Kreises
+            OR|1|Premonition|Verb. Zerstörerisches Licht
+            OR|1|Rapture|Großer Manafluss
+            OR|1|Spiritual Destruction|Weg des Heiligen
+            MB|0|Agility Support|Unterstützung der Gewandtheit
+            MB|0|Celestial Offering|Himmlische Hingabe
+            MB|0|Celestial Sanctuary|Himmlische Zuflucht
+            MB|0|Creature Healing|Kreaturenheilung
+            MB|0|Creature Restoration|Kreaturen-Wiederherstellung
+            MB|0|Creature Resurrection|Kreatur Wiederbeleben
+            MB|0|Divine Claw|Heilige Klaue
+            MB|0|Dual Summoning|Duale Herbeirufung
+            MB|0|Elemental Resistance|Elementare Abwehr
+            MB|0|Eternal Lifeguard|Ewiger Lebensretter
+            MB|0|Inorganic Resistance|Anorganische Abwehr
+            MB|0|Intelligence Boost|Intelligenzschub
+            MB|0|Intelligence Support|Unterstützung der Intelligenz
+            MB|0|Organic Resistance|Organische Abwehr
+            MB|0|Spirit Resistance|Abwehr des Geistes
+            MB|0|Strength Boost|Stärkeschub
+            MB|0|Strength Support|Unterstützung der Stärke
+            MB|0|Vitality Boost|Gesundheitsschub
+            MB|0|Vitality Support|Unterstützung der Lebenskraft
+            MB|0|Wisdom Boost|Willenskraftschub
+            MB|1|Bestial Cry|Magische Peitsche
+            MB|1|Breeder's Synergy|Krone des Lords: Kreaturenmeister
+            MB|1|Critical Resonance|Magischer Sumpf
+            MB|1|Defense Mastery|Meisterhafte Resistenz
+            MB|1|Empowering Scent|Meisterhafte Unterstützung
+            MB|1|Expert Caretaker|Aufputschen
+            MB|1|Feral Aspect|Verb. Helfende Hand
+            MB|1|Frozen Core|Verb. Tödlicher Eiszapfen
+            MB|1|Healing Wave|Welle der Heilung
+            MB|1|Mass Soothing|Vornehme Kreaturenheilung
+            MB|1|Mind Mauler|Verzerrter Raum
+            MB|1|Mortal Coil|Magie und Körper
+            MB|1|Potency|Verb. Handelsgesetz
+            MB|1|Primal Concentration|Zeit und Raum
+            MB|1|Trait Mastery|Meisterhafte Verstärkung
+            SL|0|Apocalypse|Apokalypse
+            SL|0|Assassin Impact|Attentäter-Einschlag
+            SL|0|Blinding Dust|Blendender Staub
+            SL|0|Bloody Blade|Blutige Klinge
+            SL|0|Charge Stab|Angriffsstoß
+            SL|0|Cloak of Shadow|Schleichen
+            SL,DE|0|Concentration|Konzentration
+            SL|0|Crimson Turbulence|Blutige Unruhe
+            SL,DE|0|Dark Spiralarrow|Dunkler Spiralpfeil
+            SL|0|Dark Strike|Dunkler Schlag
+            SL|0|Deadly Dancing|Tödlicher Tanz
+            SL|0|Distortion of Rage|Verzerrung des Zorns
+            SL,DE|0|Drain Arrow|Entzugspfeil
+            SL|0|Fatal Wave|Fatale Welle
+            SL|0|Head Breaker|Kopfnuss
+            SL,DE|0|Oblivion|Ignorieren
+            SL,DE|0|Quick Pace|Laufschritt
+            SL|0|React|Kreuzabwehr
+            SL|0|Shadow Crash|Schatteneinschlag
+            SL|0|Shadow Rush|Schattenstoß
+            SL|0|Shadow Stab|Schattendolch
+            SL|0|Shadow Wound|Schattenwunde
+            SL,DE|0|Sleeping Dust|Schlafpuder
+            SL|0|Sonic Blade|Schallklinge
+            SL|0|Sonic Cross|Schallkreuz
+            SL|0|Sudden Rush|Abrupter Ansturm
+            SL|1|After Image|Kontern
+            SL|1|Dark Binding|Verb. Assassinensturm
+            SL|1|Death's Respite|Tödlicher Aufschub
+            SL|1|Debilitating Blows|Schwäche aufdecken
+            SL|1|Dusk Gaze|Dunkler Blick
+            SL|1|Gloom Aura|Düstere Aura
+            SL|1|Hellstorm|Dunkle Apokalypse
+            SL|1|Pact With Darkness|Teufelspakt
+            SL|1|Phase Blades|Dimensions-Klingen
+            SL|1|Poison Mastery|Giftmeisterung
+            SL|1|Shadowforged Plating|Schattengeschmiedete Panzerung
+            SL|1|Short Fuse|Verb. Rauchbombe
+            SL|1|Surefooted|Sicherer Stand
+            SL|1|Surge of Adrenaline|Segen der Sura
+            SL|1|Twilight Strike|Schattenhieb
+            SL|1|Unshakable|Herrschaft des Terrors
+            DE|0|Agile Style|Wendiger Stil
+            DE|0|Blinding Shot|Greller Schuss
+            DE|0|Bolt of Destruction|Vernichtender Blitz
+            DE|0|Burning Style|Brennender Stil
+            DE|0|Cascade of Darkness|Kaskade der Dunkelheit
+            DE|0|Cry of Arrows|Schreiender Pfeil
+            DE|0|Cursed Arrow|Verfluchter Pfeil
+            DE|0|Defect Aiming|Zielpunktschaden
+            DE|0|Dual Shot|Dualer Schuss
+            DE|0|Dusk Style|Dämmerstil
+            DE|0|Hail of the Underworld|Schuss der Unterwelt
+            DE|0|Hunter Impact|Jäger-Einschlag
+            DE|0|Masterful Poison Shot|Meisterhafter Giftschuss
+            DE|0|Piercing Arrow|Durchschlagspfeil
+            DE|0|Poison Shot|Giftschuss
+            DE|0|Provoke Shot|Provozierender Schuss
+            DE|0|Rapid Fire|Schnellfeuer
+            DE|0|Spiral Arrow|Spiralpfeil
+            DE|0|Stun Shaft|Schockwelle
+            DE|0|Subtle Enmity|Heikle Feindschaft
+            DE|0|Thrust Arrow|Stoßpfeil
+            DE|0|Thunderbolt Arrow|Blitzpfeil
+            DE|0|Vengeance Shot|Vergeltungsschuss
+            DE|1|Attunement of the Damned|Verb. Meisterhafte Zirkulation
+            DE|1|Bodkin Arrows|Falkenauge
+            DE|1|Booming Voice|Verb. Gerissenheit
+            DE|1|Combat Prowess|Harmonie des Kampfes
+            DE|1|Deep Focus|Konzentration des Falken
+            DE|1|Feline Haste|Verteidigungsstil: Hyäne
+            DE|1|Frost Arrows|Verlangsamungspfeil
+            DE|1|Iron Will|Fester Wille
+            DE|1|Lightning Reflexes|Verbesserter Vermeidungsexperte
+            DE|1|Stopping Power|Instinkte des Jagdhund
+            DE|1|Unpredictable|Verb. Unberechenbarkeit
+            DE|1|Veteran Senses|Zeit des Veteranen
+            DE|1|Wild Instinct|Instinkt der Wildnis
+            DE|1|Wolf's Guile|Verteidigungsstil: Hund
+            VM,CO|0|Corpse HP Drain|Nekromatischer Entzug
+            VM,CO|0|Corpse MP Drain|Leichen-Kraftentzug
+            VM,CO|0|Corruption|Verderbnis
+            VM,CO|0|Dark Might|Dunkle Macht
+            VM|0|Dark Spiral|Dunkle Spirale
+            VM,CO|0|Darkness Arrow|Finsterer Pfeil
+            VM,CO|0|Darkness Saver|Sichere Dunkelheit
+            VM|0|Dispel Magic|Magie Bannen
+            VM,CO|0|Fire Arrow|Feuerpfeil
+            VM|0|Fire Blast|Feurige Explosion
+            VM,CO|0|Fire Field|Feuerfeld
+            VM,CO|0|Fire Storm|Feuersturm
+            VM,CO|0|Fireball|Feuerball
+            VM,CO|0|Flame Burn|Verbrennung
+            VM|0|Haste of Conjuror|Eile des Zauberers
+            VM|0|Heaven's Breaker|Himmelsbrecher
+            VM|0|Heed of the Conjuror|Obacht des Zauberers
+            VM,CO|0|Life Leech|Lebenssauger
+            VM,CO|0|Life Transfer|Lebenskrafttransfer
+            VM,CO|0|Lightning|Blitzschlag
+            VM,CO|0|Lightning Bolt|Lichtblitz
+            VM,CO|0|Lightning Field|Blitzfeld
+            VM,CO|0|Magic Skin|Magische Haut
+            VM|0|Meteor Shower|Meteorsturm
+            VM,CO|0|Neutralize Magic|Magie-Neutralisator
+            VM,CO|0|Nightmare|Alptraum
+            VM,CO|0|Skill Cool Time Reduce|Skill Abkühlphase Verringern
+            VM,CO|0|Speedy Spell|Schneller Zauber
+            VM|0|Spell Breaker|Bannbrecher
+            VM,CO|0|Spirit of Fire|Geist des Feuers
+            VM,CO|0|Splash Thunder|Donnerschwall
+            VM|0|Thunder Slayer|Donnerschlächter
+            VM,CO|0|Weakness Skin|Schwächliche Haut
+            VM,CO|0|Wind Weapon|Windwaffe
+            VM,CO|0|Windy Shackle|Windfesseln
+            VM|1|Abyssal Grip|Schattententakel
+            VM|1|Apostle of Darkness|Apostel der Dunkelheit
+            VM|1|Crystal Aura|Aura des Manakristalls
+            VM|1|Dark Renewal|Manakristall
+            VM|1|Grim Attrition|Weisheit der Salamander
+            VM,CO|1|Inferno Fire Arrow|Mächtiger Feuerpfeil
+            VM,CO|1|Maelstrom Bolt|Mächtiger Lichtblitz
+            VM|1|Sadism|Vampirismus
+            VM|1|Sharp Tongue|Geduld der Geschändeten
+            VM|1|Shock Therapy|Verb. Kugelblitz
+            VM|1|Suppression|Verb. Fluch der Sura
+            VM|1|Tempest|Geistesblitz
+            VM|1|Temporal Mastery|Verb. Zeitreise
+            VM|1|Time Lapse|Zeitsprung
+            CO|0|Corpse Mine|Leichengrube
+            CO|0|Explosion Trap|Explosionsfalle
+            CO|0|Fear Trap|Schreckensfalle
+            CO|0|Fog of Horror|Horrornebel
+            CO|0|Lightning Trap|Blitzfalle
+            CO|0|Mana Burn|Manabrand
+            CO|0|Mind Crisis|Gedankenkrise
+            CO|0|Petrified Stench|Versteinernder Gestank
+            CO|0|Shadow Atrophia|Schattenschwund
+            CO|0|Shield of Nightmare|Alptraumschild
+            CO|0|Steadfast Shadowflame|Beständige Schattenflamme
+            CO|0|Stench of Armistice|Leichenexplosion
+            CO|0|Stench of Frailty|Gestank der Schwäche
+            CO|0|Strength of Darkness|Stärke der Dunkelheit
+            CO|0|Wide Windy Shackles|Flächen-Windfesseln
+            CO|1|Enhanced Soul Absorbing|Verb. Seelensauger
+            CO|1|Epidemic|Epidemie
+            CO|1|Hunger for Blood|Verb. Schädelklopfer
+            CO|1|Occultism|Dunkle Injektion
+            CO|1|Scent of Death|Sicherer Tod
+            CO|1|Shadoweaving|Schwarze Magie
+            CO|1|Stroke of Genius|Kettenreaktion
+            CO|1|Undying Terror|Unsterblicher Terror
+            CO|1|Vampirism|Okkultismus
+            CO|1|Void Swarm|Dunkler Schwarm
+            OV|0|Asuran Haste|Sagenhafte Geschwindigkeit
+            OV|0|Aura of Halisha|Halishas Aura
+            OV|0|Blood Aura|Blutige Aura
+            OV|0|Blood of the Underworld|Blut der Unterwelt
+            OV|0|Bloody Arrow|Blutiger Pfeil
+            OV|0|Combat Support|Kampf-Unterstützung
+            OV|0|Creature HP Extract|Kreaturen HP Entzug
+            OV|0|Creature Intimidate|Kreaturen Einschüchtern
+            OV|0|Creature Life Transfer|Kreaturen Lebenskrafttransfer
+            OV|0|Creature MP Extract|Kreaturen MP Entzug
+            OV|0|Creature Soul Transfer|Kreaturen-Seelentransfer
+            OV|0|Creature Stability|Kreaturen-Stabilität
+            OV|0|Dirk Tornado|Sturmdolch
+            OV|0|Double Impact|Doppelter Einschlag
+            OV|0|Evasive Resilience|Ausdauer der Asura
+            OV|0|Lion's Claw|Löwenkralle
+            OV|0|Magic Support|Magische Unterstützung
+            OV|0|Might of the Underworld|Macht der Unterwelt
+            OV|0|Power Support|Kraft-Unterstützung
+            OV|0|Seal of Halisha|Siegel der Halisha
+            OV|0|Spirit Aura|Spirituelle Aura
+            OV|0|Spirit Support|Geistige Unterstützung
+            OV|1|Aura of Inspiration|Aura des Lords
+            OV|1|Blood Synergy|Krone der Stärke: Okkultist
+            OV|1|Dirk Hurricane|Klingentornado
+            OV|1|Electric Synergy|Krone der Intelligenz: Okkultist
+            OV|1|Fervor Aura|Affektion des Lords
+            OV|1|Hopelessness|Verb. Manaexplosion
+            OV|1|Mastermind|Selbstkontrolle: Intelligenz
+            OV|1|Order of Alacrity|Meister des Kampfes
+            OV|1|Rapid Miracles|Verb. Wundersame Erholung
+            OV|1|Raze|Verb. Feuerbombe
+            OV|1|Swift Impact|Schneller Doppelter Einschlag
+            OV|1|Unholy Synergy|Krone des Lords: Okkultist
+        )"
     }
 
     static FoldSkill(s) {
         return StrReplace(this.Fold(RegExReplace(s, "0N", "ow")), "vv", "w")
     }
 
-    ; nächster Skill zu einem Text: rel = Abweichung 0..1, gap = Abstand zum zweitbesten
-    static NearestSkill(text, extra := "") {
+    ; nächster Skill zu einem Text: rel = Abweichung 0..1, gap = Abstand zum zweitbesten.
+    ; Erst die englischen Namen; die deutschen (deutscher Client) nur, wenn sie klar besser passen.
+    static NearestSkill(text, extra := "", pool := "") {
         f := this.FoldSkill(text)
-        best := "", r1 := 9, r2 := 9
         if (f = "")
             return {name: "", rel: 9, gap: 0}
-        lists := [this.Skills()]
+        lists := [IsObject(pool) ? pool : this.Skills()]
         if IsObject(extra)
             lists.Push(extra)
+        en := this.NearestOf(f, lists, "fold")
+        if (en.rel <= 0.12 && this.SkillFits(en))
+            return en
+        de := this.NearestOf(f, lists, "foldDe")
+        return this.SkillFits(de) && (!this.SkillFits(en) || de.rel < en.rel - 0.1) ? de : en
+    }
+
+    static NearestOf(f, lists, prop) {
+        best := "", r1 := 9, r2 := 9
         for lst in lists
             for s in lst {
-                if (s.name = best)
+                if (s.name = best || !s.HasOwnProp(prop))
                     continue
-                r := this.Dist(f, s.fold) / Max(StrLen(f), StrLen(s.fold), 1)
+                r := this.Dist(f, s.%prop%) / Max(StrLen(f), StrLen(s.%prop%), 1)
                 if (r < r1)
                     r2 := r1, r1 := r, best := s.name
                 else if (r < r2)
@@ -697,10 +1333,29 @@ AutoHoehe=800
         return {name: best, rel: r1, gap: r2 - r1}
     }
 
-    ; "Phase Blade" -> "Phase Blades"; unbekannte Namen bleiben, wie sie sind
+    ; nah genug dran - und nicht genau zwischen zwei Skills
+    static SkillFits(n) {
+        return n.name != "" && n.gap > 0.001 && (n.rel <= 0.28 || (n.rel <= 0.42 && n.gap >= 0.15))
+    }
+
+    ; "Phase Blade" / "Dimensions-Klingen" -> "Phase Blades"; unbekannte Namen bleiben, wie sie sind
     static SkillName(text) {
+        static idx := "", seen := Map()
+        if !IsObject(idx) {
+            idx := Map()
+            for s in this.Skills()
+                idx[this.Key(s.name)] := s.name
+            for s in this.Skills()
+                if !idx.Has(this.Key(s.de))
+                    idx[this.Key(s.de)] := s.name
+        }
+        k := this.Key(text)
+        if idx.Has(k)
+            return idx[k]
+        if seen.Has(text)
+            return seen[text]
         n := this.NearestSkill(text)
-        return n.rel <= 0.12 ? n.name : Trim(text)
+        return seen[text] := (n.rel <= 0.12 && n.gap > 0.001) ? n.name : Trim(text)
     }
 
     ; Text der Skill-Zeilen einer Lesung ("+1 Phase Blades", auch "11 ...", "Tl ...", "0 1 ...")
@@ -724,11 +1379,11 @@ AutoHoehe=800
         extra := []
         for n in t.skills
             extra.Push({name: n, fold: this.FoldSkill(n)})
-        votes := Map(), unknown := "", maybe := false
+        votes := Map(), unknown := "", maybe := false, pool := this.SkillPool(t.skills)
         for text in texts
             for s in this.SkillLines(text) {
-                n := this.NearestSkill(s, extra)
-                if (n.rel <= 0.28 || (n.rel <= 0.42 && n.gap >= 0.15))
+                n := this.NearestSkill(s, extra, pool)
+                if this.SkillFits(n)
                     votes[n.name] := votes.Get(n.name, 0) + 1
                 else {
                     unknown := s
@@ -1024,7 +1679,7 @@ AutoHoehe=800
             out .= "§" sect "`n"
             rows := []
             ; Überschrift komplett gelesen -> Spalte beginnt genau dort; sonst großzügig
-            tol := RegExMatch(anchor.t, "i)^\W?(Ef|Awak)") ? 20 : 120
+            tol := RegExMatch(anchor.t, "i)^\W?(Ef|Awak|Erwa)") ? 20 : 120
             for l in all {
                 if (l.y <= anchor.y + 2)
                     continue
@@ -1208,6 +1863,9 @@ AutoHoehe=800
     static IsSect(t, sect) {
         if this.FindName(t, sect)
             return true
+        ; deutscher Client: "[Effekt der Identifizierung]" / "Erwachte Fähigkeiten:"
+        if (this.FindName(t, sect = "Identification" ? "Identifizierung" : "Erwachte Fähigkeiten") && !RegExMatch(t, "\d"))
+            return true
         return sect = "Identification" && RegExMatch(t, "i)^\W?E[ft]f\S{1,4}(\s|$)")
     }
 
@@ -1313,7 +1971,8 @@ AutoHoehe=800
     ; Zahl hinter dem Stat-Namen deuten. vals = alle möglichen Werte, clean = eindeutig.
     ; Typische Lesefehler: Punkt verschluckt ("+34" = +3.4), Plus als 1 ("16.2" = +6.2).
     ; Leeres vals = Zahl nicht lesbar. intOk = Abschnitt hat echte ganze Zahlen (Awakened).
-    static ParseNumber(rest, intOk, maxVal := "") {
+    ; maxVal = feste Obergrenze, range = üblicher Bereich [min, max]
+    static ParseNumber(rest, intOk, maxVal := "", range := "") {
         ; ".8" wird oft als B und ".5" als S gelesen ("+189B" = +189.8, "+119.g" = +119.9)
         guess := false
         if (!intOk && RegExMatch(rest, "(\d)([.,]?)([BSg])(?=\s|$)", &q) && (q[3] != "g" || q[2] != "")) {
@@ -1336,6 +1995,7 @@ AutoHoehe=800
                 vals.Push(sign * Number(SubStr(s, 1, -1) "." SubStr(s, -1)))
         }
         clean := m[1] != "" && vals.Length = 1 && !guess
+        all := vals.Length
         ; unmögliche Deutungen streichen ("16.2" kann bei Maximum 11 nur +6.2 sein)
         if (maxVal != "") {
             ok := []
@@ -1346,7 +2006,24 @@ AutoHoehe=800
                 return {vals: [], clean: false, show: "unmöglich (" m[1] m[2] m[3] ")"}
             vals := ok
         }
-        return {vals: vals, clean: clean, show: m[1] m[2] m[3] (clean ? "" : "?")}
+        ; üblicher Bereich: nur aussortieren, wenn eine Deutung hineinpasst ("+11" = 11, nicht 1.1)
+        if IsObject(range) {
+            ok := []
+            for v in vals
+                if (v >= range[1] - 0.05 && v <= range[2] + 0.05)
+                    ok.Push(v)
+            if ok.Length
+                vals := ok
+        }
+        show := m[1] m[2] m[3] (clean ? "" : "?")
+        ; angezeigt wird, was es wirklich sein kann: "+94" bei Maximum 11 -> "+9.4"
+        if (vals.Length < all) {
+            show := ""
+            for v in vals
+                show .= (show = "" ? "" : " oder ") (v < 0 ? "" : "+") Format("{:g}", v)
+            show .= vals.Length > 1 ? "?" : ""
+        }
+        return {vals: vals, clean: clean, show: show}
     }
 
     ; Ein Ziel in einer Lesung: state = hit / miss / unsure / none
@@ -1363,7 +2040,7 @@ AutoHoehe=800
             if (t.sect != "" && (cur = "" || (!InStr(cur, t.sect) && !InStr(t.sect, cur))))
                 continue
             if (p := this.StatPos(line, t)) {
-                num := this.ParseNumber(SubStr(line, p), InStr(cur, "Awak"), this.StatMax(t.stat, cur))
+                num := this.ParseNumber(SubStr(line, p), InStr(cur, "Awak"), this.HardMax(t.stat, cur), this.StatRange(t.stat, cur))
                 yes := 0
                 for v in num.vals
                     yes += (t.op = ">=") ? (v >= t.val) : (t.op = "<=") ? (v <= t.val) : (Abs(v - t.val) < 0.0001)
@@ -1397,9 +2074,10 @@ AutoHoehe=800
                         continue
                     if (this.StatPos(line, t) || this.OtherStat(texts, m[1], t, m[2]))
                         continue
-                    for v in this.ParseNumber(m[2], InStr(cur, "Awak"), this.StatMax(t.stat, cur)).vals
+                    num := this.ParseNumber(m[2], InStr(cur, "Awak"), this.HardMax(t.stat, cur), this.StatRange(t.stat, cur))
+                    for v in num.vals
                         if ((t.op = ">=") ? (v >= t.val) : (t.op = "<=") ? (v <= t.val) : (Abs(v - t.val) < 0.0001))
-                            return {state: "unsure", show: m[1] " " Trim(m[2]) "?"}
+                            return {state: "unsure", show: m[1] " " RTrim(num.show, "?") "?"}
                 }
             }
         }

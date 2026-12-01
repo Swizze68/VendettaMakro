@@ -19,11 +19,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 1.3.0
+;@Ahk2Exe-SetVersion 1.4.3
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "1.3.0"
+APPVERSION := "1.4.3"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -1392,8 +1392,10 @@ edErwVal := Edt(10, 960, 151, 60, "8")
 Btn(10, 1026, 148, 106, 28, "＋ Hinzufügen", ErwAddTarget)
 edErwTargets := Reg(10, g.Add("Edit", Format("x604 y182 w528 h86 Multi WantReturn -Wrap VScroll -E0x200 c{} Background{}", CTXT, CEDIT)))
 DarkCtl(edErwTargets, "DarkMode_Explorer")
-Btn(10, 604, 274, 260, 30, "↶  Rückgängig", ErwUndoClick)
-Btn(10, 872, 274, 260, 30, "✖  Leeren", ErwClearTargets, , CREDTXT)
+Btn(10, 604, 274, 170, 30, "↶  Rückgängig", ErwUndoClick)
+Btn(10, 783, 274, 170, 30, "✖  Leeren", ErwClearTargets, , CREDTXT)
+btnErwRg := Btn(10, 962, 274, 170, 30, "☰  Min/Max-Werte", ErwRanges)
+erwRg := ""
 ErwSetStat(Erweckung.StatOf("Critical Power"))
 Lbl(10, 604, 312, 70, "Treffer", CMUTED, 28)
 Choice(10, "erwmode", ["alle", "mindestens"], 676, 312, 110, 28, "alle", 6)
@@ -5945,6 +5947,35 @@ ErwInit() {
     k := Erweckung.BindHotkeys()
     SetTxt(lbErwKeys, "Tasten:  " k["Kalibrieren"] " Kalibrieren  ·  " k["Punkt"] " Punkt  ·  "
         . k["StartStopp"] " Start/Stopp  ·  " k["Test"] " Test  ·  Not-Aus wie eingestellt")
+    ErwBindRanges(k)
+}
+
+; Taste für die Min/Max-Liste ([Tasten] MinMax in der .ini, sonst F7). Gilt nur, solange Vendetta
+; vorne ist und die Seite "Rappelz Erweckung" zeigt; überall sonst bleibt die Taste unberührt.
+ErwBindRanges(used) {
+    key := Trim(Erweckung.Ini("Tasten", "MinMax", "F7"))
+    for name, u in used
+        if (u = key)
+            key := ""           ; schon für Kalibrieren/Punkt/Start/Test vergeben
+    if key = ""
+        return
+    HotIf(ErwRangesKeyOk)
+    try {
+        Hotkey(key, ErwRangesKey.Bind(LTrim(key, "^!+#<>*~$")))
+        SetTxt(btnErwRg, "☰  Min/Max-Werte (" key ")")
+    }
+    HotIf()
+}
+
+; gedrückt halten = einmal (sonst flackert die Liste durch die Tastenwiederholung)
+ErwRangesKey(name, *) {
+    ErwRanges()
+    try KeyWait(name, "T5")
+}
+
+ErwRangesKeyOk(*) {
+    hw := WinExist("A")
+    return (hw = g.Hwnd && curPage = 10) || (IsObject(erwRg) && hw = erwRg.Hwnd)
 }
 
 ErwLoadUI(*) {
@@ -6007,6 +6038,7 @@ ErwAutoSave() {
 
 ; vor Start/Test per Taste: offene Eingaben speichern, bei Fehlern melden und nicht starten
 ErwFlush() {
+    ErwRangesHide()
     return !ErwIsDirty() || ErwSave(true)
 }
 
@@ -6075,6 +6107,7 @@ ErwAction(what, *) {
         Erweckung.Stop()
         return
     }
+    ErwRangesHide()
     if !ErwSave(true)
         return
     if (what = "cal")
@@ -6133,7 +6166,7 @@ ErwArtSwitch(art) {
     ErwShowArt()
     ErwSetStat(Erweckung.StatOf("Critical Power"))
     SetInfo(art = "Awakened" ? "Erweckung: nur [Awakened Bonus] wird gelesen, keine Slots"
-        : "Identifikation: nur [Effect of Identification] wird gelesen, Krit. Kraft höchstens 11, bis 4 Slots")
+        : "Identifikation: nur [Effect of Identification] wird gelesen, Critical Power 3 bis 11, bis 4 Slots")
 }
 
 ; --- Zielwerte-Baukasten (Stats und Skills stehen in der Lib) ---
@@ -6142,8 +6175,68 @@ ErwSetStat(s, *) {
     SetTxt(btnErwStat, "  " s.de "  ·  " s.en)
     val := Erweckung.StatVal(s, erwArt)
     edErwVal.Value := val
-    if IsSet(lbStatus) && val = ""
+    if !IsSet(lbStatus)
+        return
+    if IsObject(rg := Erweckung.StatRange(s, erwArt))
+        SetInfo(s.de "  ·  " s.en ": möglich sind " ErwNum(rg[1]) " bis " ErwNum(rg[2]))
+    else if val = ""
         SetInfo("Für " s.de " ist kein Richtwert bekannt – bitte selbst einen Wert eintragen.")
+}
+
+; 97.3 -> "97,3"
+ErwNum(v) => StrReplace(Format("{:g}", v), ".", ",")
+
+; Nachschlagefenster mit Min und Max je Stat; nochmal klicken oder Esc schließt es
+ErwRanges(*) {
+    global erwRg
+    if IsObject(erwRg) && DllCall("IsWindowVisible", "Ptr", erwRg.Hwnd) {
+        erwRg.Hide()
+        return
+    }
+    if Erweckung.Running {
+        SetInfo("Die Min/Max-Liste gibt es erst nach dem Lauf – sie könnte sonst mitgelesen werden.")
+        return
+    }
+    if !IsObject(erwRg)
+        erwRg := ErwBuildRanges("+Owner" g.Hwnd)
+    erwRg.Show("AutoSize")
+}
+
+ErwBuildRanges(opt) {
+    w := Gui(opt " -MinimizeBox -MaximizeBox", "Vendetta Min/Max")
+    w.BackColor := CBG
+    w.SetFont("s10 c" CTXT, "Segoe UI")
+    w.MarginX := 14, w.MarginY := 12
+    w.Add("Text", Format("x14 y10 w500 h24 c{} Background{}", "FFFFFF", CBG), "MIN/MAX-WERTE").SetFont("s11 bold")
+    list := Erweckung.RangeList(), n := 0
+    for b in list
+        n += b.rows.Length + 1
+    ; eigene Kopfzeile: die der Liste ist im dunklen Design kaum lesbar
+    w.SetFont("s9 bold")
+    for h in [["  Stat", 14, 130, ""], ["  Deutsch", 144, 222, ""], ["Min  ", 366, 64, "Right"], ["Max  ", 430, 64, "Right"], ["", 494, 20, ""]]
+        w.Add("Text", Format("x{} y40 w{} h24 +0x200 {} c{} Background{}", h[2], h[3], h[4], CMUTED, CFIELD), h[1])
+    w.SetFont("s9 norm")
+    lvR := w.Add("ListView", Format("x14 y64 w500 r{} -Multi -Hdr -E0x200 +LV0x10000 Background{} c{}", n, CROW, CTXT), ["Stat", "Deutsch", "Min", "Max"])
+    DarkCtl(lvR, "DarkMode_Explorer")
+    for b in list {
+        lvR.Add(, "", "—  " b.title "  —")
+        for r in b.rows
+            lvR.Add(, r.en, r.de, ErwNum(r.min), ErwNum(r.max))
+    }
+    lvR.ModifyCol(1, 130), lvR.ModifyCol(2, 222), lvR.ModifyCol(3, "64 Right"), lvR.ModifyCol(4, "64 Right")
+    w.Add("Text", Format("x14 y+10 w500 c{} Background{}", CMUTED, CBG),
+        "Slots: 2 bis 4. Alle anderen Werte stammen aus den Spieldateien.`n"
+        . "Für die Erweckung stehen dort keine Min/Max-Werte.")
+    w.OnEvent("Escape", (*) => w.Hide())
+    w.OnEvent("Close", (*) => w.Hide())
+    DarkTitle(w.Hwnd)
+    return w
+}
+
+; vor Lauf und Test ausblenden: die Texterkennung soll die Liste nicht mitlesen
+ErwRangesHide() {
+    if IsObject(erwRg)
+        erwRg.Hide()
 }
 
 ; Skill als Ziel (Klasse nur zur Anzeige)
@@ -6156,7 +6249,7 @@ ErwSetSkill(name, cls, *) {
 }
 
 ErwOtherSkill(*) {
-    r := InputBox("Skill genau wie im Tooltip (englisch), ohne +1:", "Skill eingeben", "w340 h130")
+    r := InputBox("Skill wie im Tooltip (englisch oder deutsch), ohne +1:", "Skill eingeben", "w340 h130")
     name := r.Result = "OK" ? Trim(RegExReplace(r.Value, "[=<>|!:;\[\]\r\n]")) : ""
     if StrLen(name) >= 3
         ErwSetSkill(Erweckung.SkillName(name), "")
@@ -6186,6 +6279,31 @@ ErwAddSkill() {
         SetInfo(done ? "Skill ergänzt (einer davon reicht): " name : "Skill hinzugefügt: " name)
 }
 
+; Skills nach Volk und Klasse; je Klasse links die Skills der Vorklassen, rechts die der Meisterklasse
+ErwSkillMenu() {
+    sk := Menu(), race := ""
+    for c in Erweckung.Classes() {
+        if c.race != race {
+            if race != ""
+                sk.Add()
+            race := c.race
+        }
+        cm := Menu(), n := 0, col := false
+        for s in Erweckung.ClassSkills(c.id) {
+            n++
+            opt := ""
+            if s.master && !col && n > 1
+                opt := "BarBreak"
+            col := col || s.master
+            cm.Add(s.name "  ·  " s.de, ErwSetSkill.Bind(s.name, c.en), opt)
+        }
+        sk.Add(c.race ":  " c.en (c.de = c.en ? "" : "  ·  " c.de) "   (" n ")", cm)
+    }
+    sk.Add()
+    sk.Add("Anderer Skill …  /  Other skill …", ErwOtherSkill)
+    return sk
+}
+
 ErwStatMenu(*) {
     m := Menu(), subs := Map()
     for s in Erweckung.Stats() {
@@ -6198,17 +6316,7 @@ ErwStatMenu(*) {
         subs[s.cat].Add(s.de "  ·  " s.en, ErwSetStat.Bind(s))
     }
     if erwArt = "Identification" {
-        sk := Menu(), cls := Map()
-        for s in Erweckung.Skills() {
-            if !cls.Has(s.cls) {
-                cls[s.cls] := Menu()
-                sk.Add(s.cls, cls[s.cls])
-            }
-            cls[s.cls].Add(s.name, ErwSetSkill.Bind(s.name, s.cls))
-        }
-        sk.Add()
-        sk.Add("Anderer Skill …  /  Other skill …", ErwOtherSkill)
-        m.Add("Skills", sk)
+        m.Add("Skills", ErwSkillMenu())
     }
     m.Show()
 }
@@ -6235,7 +6343,7 @@ ErwSetLines(arr) {
 
 ; Stat einer Zielzeile ("" = unbekannt) – damit ein Stat nicht doppelt eingetragen wird
 ErwLineStat(line) {
-    if !RegExMatch(line, "^!?\s*(?:[^:|]+:\s*)?(.+?)\s*(>=|<=|=)", &m)
+    if RegExMatch(line, "i)^!?\s*skill\s") || !RegExMatch(line, "^!?\s*(?:[^:|]+:\s*)?(.+?)\s*(>=|<=|=)", &m)
         return ""
     for n in StrSplit(m[1], "|", " ")
         if IsObject(s := Erweckung.StatOf(n))

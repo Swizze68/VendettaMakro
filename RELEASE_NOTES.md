@@ -1,11 +1,10 @@
-## Neu in 1.3.0
+## Neu in 1.4.3
 
-**Rappelz Erweckung – Hover und Tooltip deutlich zuverlässiger**
+**Rappelz Erweckung – alle Skills aller Klassen**
 
-- Wird der Tooltip nicht gelesen, probiert der Bot verschiedene Leseeinstellungen und Anfahrten, statt nach kurzer Zeit abzubrechen. Auch ohne erkannte Überschrift werden die Werte gefunden.
-- Klicks werden kurz gehalten, und der Bot wartet, bis der Tooltip den Enhance-Knopf nicht mehr verdeckt.
-- Verklickt oder Klick verschluckt: bis zu 8 neue Anläufe, leicht versetzt (vorher 3). Anläufe zählen nicht als Versuch.
-- Liegt ein anderes Fenster über dem Spiel, wartet der Bot, statt dort hineinzuklicken.
-- Alter und neuer Wurf werden über die Zahlen verglichen und nicht mehr verwechselt.
-
-**Entfernt:** Das Skill-Log gibt es nicht mehr, es wird nichts mehr mitgezählt. Eine vorhandene `Skill_Log.txt` kann gelöscht werden.
+- 511 Skills für alle 15 Meisterklassen, sortiert nach Volk und Klasse (Stat-Menü → „Skills“), mit englischem und deutschem Namen. „Gloam Aura“ heißt jetzt richtig „Gloom Aura“, alte Ziele werden automatisch übernommen.
+- Mögliche Werte der Identifikation sind hinterlegt: „+10“ und „+11“ bei Critical Power sind jetzt eindeutig, verschluckte Kommas werden bei allen Stats erkannt. Dadurch hält der Bot seltener mit „unklar“ an.
+- Unerreichbare Ziele (z. B. Atk Spd über 10) werden vor dem Start gemeldet. Für andere Items abschaltbar: in der .ini unter [Ziele] `Grenzen=0`.
+- Neuer Knopf „Min/Max-Werte“ (Seite 10, auch mit F7): Liste zum Nachschlagen mit dem kleinsten und größten Wert jedes Stats.
+- Deutscher Client: offizielle Stat-Namen, Skill-Namen und Überschriften werden erkannt.
+- Anzeige: Hat die Texterkennung das Komma verschluckt, steht jetzt der gewertete Wert da („+9.4“ statt „+94?“).
