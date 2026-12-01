@@ -37,9 +37,6 @@
 class Erweckung {
     static IniPath   := ""
     static LogDir    := ""
-    static AppVersion := ""      ; nur fürs Skill-Log
-    static SkLog     := ""
-    static SkLogFor  := ""
     static Running   := false
     static StopReq   := false
     static CalActive := false
@@ -52,6 +49,10 @@ class Erweckung {
     static OnBefore  := ""      ; vor Start/Test per Taste; false = abbrechen (z.B. Eingaben erst speichern)
     static StartDelay := 0
     static CalNote   := ""
+    static HoverAt   := ""       ; Punkt, über dem der Tooltip erscheint (während eines Laufs)
+    static GameHwnd  := 0        ; Spielfenster des laufenden Durchgangs
+    static ClickOff  := 0        ; zuletzt erfolgreicher Versatz beim Klicken
+    static HoverOff  := 0        ; zuletzt erfolgreiche Anfahrt aufs Item
     static LastRect  := ""
     static LastAnchor := ""
 
@@ -62,6 +63,21 @@ class Erweckung {
         this.LogDir := logDir != "" ? logDir : dir "\logs"
         if !FileExist(this.IniPath)
             this.CreateDefaultIni()
+        this.Migrate()
+    }
+
+    ; ältere .ini anpassen: 3 Anläufe waren zu wenig, das Skill-Log gibt es nicht mehr
+    static Migrate() {
+        try {
+            if (this.Ini("Allgemein", "Stand", "1") != "1")
+                return
+            for k in ["MaxUnveraendert", "MaxUnlesbar"]
+                if (this.Ini("Allgemein", k, "3") = "3")
+                    IniWrite(8, this.IniPath, "Allgemein", k)
+            if (this.Ini("Allgemein", "SkillLog", "-") != "-")
+                IniDelete(this.IniPath, "Allgemein", "SkillLog")
+            IniWrite(2, this.IniPath, "Allgemein", "Stand")
+        }
     }
 
     static OpenSettings() {
@@ -139,11 +155,9 @@ AufAenderungWarten=1
 ; so lange (ms) maximal auf neue Werte warten
 MaxWartezeit=4000
 ; Abbruch, wenn sich die Werte so oft hintereinander NICHT ändern (Steine leer / Fenster zu)
-MaxUnveraendert=3
+MaxUnveraendert=8
 ; Abbruch, wenn so oft hintereinander gar keine Stats lesbar sind
-MaxUnlesbar=3
-; 1 = vorkommende Skills in Erweckung_Logs\Skill_Log.txt mitzählen (wird nie automatisch verschickt)
-SkillLog=1
+MaxUnlesbar=8
 
 [Tasten]
 ; Hotkeys (AutoHotkey-Schreibweise: F8, ^F8 = Strg+F8, +F8 = Shift+F8)
@@ -764,309 +778,6 @@ AutoHoehe=800
         return out.Length ? out : ""
     }
 
-    ; ------------------------------------------------------------------ Skill-Log
-    ; Zählt mit, welche Skills beim Rollen vorkommen, damit fehlende Skills später in
-    ; Skills() ergänzt werden können. Die Datei ist zum Weitergeben gedacht und enthält
-    ; deshalb nur Skill, Klasse, Anzahl, Datum und Programmversion - keine Namen, keinen
-    ; Chat, keine Pfade. Sie wird nie von selbst verschickt. Abschaltbar: [Allgemein] SkillLog=0
-    static SkillLogPath() {
-        return this.LogDir "\Skill_Log.txt"
-    }
-
-    static SkillLogOn() {
-        return this.Ini("Allgemein", "SkillLog", "1") != "0"
-    }
-
-    ; ein Roll (oder Test: roll = false -> merkt sich den Skill, zählt ihn aber nicht)
-    static TrackSkills(texts, roll := true) {
-        if !this.SkillLogOn()
-            return
-        try this.TrackSkillsNow(texts, roll)      ; ein Fehler hier darf den Lauf nie stören
-    }
-
-    static TrackSkillsNow(texts, roll) {
-        seen := false, pairs := []
-        for text in texts {
-            if InStr(text, "§Ident")
-                seen := true
-            for p in this.SkillPairs(text)
-                pairs.Push(p)
-        }
-        if !seen
-            return
-        lg := this.SkillLogData()
-        today := FormatTime(, "yyyy-MM-dd")
-        if roll
-            lg.rolls++
-        if (lg.first = "")
-            lg.first := today
-        lg.last := today
-        if !pairs.Length {
-            if roll
-                lg.none++
-            this.SaveSkillLog(lg)
-            return
-        }
-        ; alle Lesungen eines Rolls meinen denselben Skill -> Mehrheit entscheidet
-        votes := Map(), best := "", bestN := 0
-        for p in pairs {
-            n := this.NearestSkill(p.name)
-            if (n.rel <= 0.28 || (n.rel <= 0.42 && n.gap >= 0.15)) {
-                votes[n.name] := votes.Get(n.name, 0) + 1
-                if (votes[n.name] > bestN)
-                    bestN := votes[n.name], best := n.name
-            }
-        }
-        e := best != "" ? this.SkillLogEntry(lg, best) : this.SkillLogUnknown(lg, pairs)
-        if roll
-            e.count++
-        if (e.first = "")
-            e.first := today
-        e.last := today
-        for p in pairs {
-            e.vars[p.name] := e.vars.Get(p.name, 0) + 1
-            if (p.cls != "")
-                e.cls[p.cls] := e.cls.Get(p.cls, 0) + 1
-        }
-        ; mindestens drei Lesungen, alle gleich, aber nicht der bekannte Name -> Verdacht
-        ; auf einen ähnlich heißenden neuen Skill ("Sonic Blast" statt "Sonic Blade")
-        if (roll && e.known && pairs.Length >= 3) {
-            k := this.FoldSkill(pairs[1].name), same := k != this.FoldSkill(e.name)
-            for p in pairs
-                same := same && this.FoldSkill(p.name) = k
-            if same
-                e.sus[pairs[1].name] := e.sus.Get(pairs[1].name, 0) + 1
-        }
-        this.SaveSkillLog(lg)
-    }
-
-    ; Skill-Zeilen einer Lesung mit der Klasse darüber; nur der Bereich über den Slots
-    static SkillPairs(text) {
-        out := [], inside := false, prev := ""
-        for line in StrSplit(text, "`n", "`r") {
-            if (SubStr(line, 1, 1) = "§") {
-                inside := InStr(line, "Ident") ? true : false, prev := ""
-                continue
-            }
-            if !inside
-                continue
-            if this.IsEmptySlot(line)
-                break
-            hit := this.SkillLines("§Ident`n" line)
-            if hit.Length {
-                name := Trim(SubStr(RegExReplace(hit[1], "[^\p{L}\d'’\-., :;•»*]"), 1, 40))
-                if (StrLen(this.FoldSkill(name)) >= 4)
-                    out.Push({name: name, cls: this.ClassName(prev)})
-            }
-            prev := line
-        }
-        return out
-    }
-
-    ; "Strkier, Soroerer:" -> "Strider, Sorcerer"; keine Klassenzeile -> ""
-    static ClassName(line) {
-        static known := ""
-        if !IsObject(known) {
-            known := Map()
-            for s in this.Skills()
-                for c in StrSplit(s.cls, ",", " ")
-                    known[c] := this.Fold(c)
-        }
-        line := RegExReplace(Trim(line), "^I\s+")
-        line := RegExReplace(line, "(?<=\p{L}),\s?v(?=\s|$)", "w")       ; "Shado,v Hunter"
-        ; Klassenzeile: nur Buchstaben, keine Zahl, endet auf ":" oder ähnlich
-        if (StrLen(line) > 50 || RegExMatch(line, "\d{2,}|\+"))
-            return ""
-        out := "", allKnown := true
-        for part in StrSplit(RegExReplace(line, "[,„;]", ","), ",") {
-            f := this.Fold(part)
-            if (StrLen(f) < 3)
-                continue
-            best := "", rel := 9
-            for c, cf in known {
-                r := this.Dist(f, cf) / Max(StrLen(f), StrLen(cf))
-                if (r < rel)
-                    rel := r, best := c
-            }
-            if (rel > 0.4)
-                allKnown := false, best := Trim(RegExReplace(part, "[^\p{L}' \-]"))
-            out .= (out = "" ? "" : ", ") best
-        }
-        if (!allKnown && !RegExMatch(line, "[:.•]\s*$"))
-            return ""
-        return out
-    }
-
-    static NewSkillEntry(name, known) {
-        return {name: name, known: known, count: 0, first: "", last: "", cls: Map(), vars: Map(), sus: Map()}
-    }
-
-    static SkillLogEntry(lg, name) {
-        for e in lg.list
-            if (e.known && e.name = name)
-                return e
-        lg.list.Push(e := this.NewSkillEntry(name, true))
-        return e
-    }
-
-    ; noch unbekannter Skill: zu einem ähnlichen Eintrag dazu oder neu anlegen
-    static SkillLogUnknown(lg, pairs) {
-        best := "", rel := 0.28
-        for e in lg.list {
-            if e.known
-                continue
-            for v in e.vars {
-                fv := this.FoldSkill(v)
-                for p in pairs {
-                    fp := this.FoldSkill(p.name)
-                    r := this.Dist(fp, fv) / Max(StrLen(fp), StrLen(fv), 1)
-                    if (r <= rel)
-                        rel := r, best := e
-                }
-            }
-        }
-        if IsObject(best)
-            return best
-        lg.list.Push(e := this.NewSkillEntry(pairs[1].name, false))
-        return e
-    }
-
-    ; häufigster Schlüssel einer Zähl-Map
-    static TopKey(m) {
-        top := "", n := 0
-        for k, c in m
-            if (c > n)
-                n := c, top := k
-        return top
-    }
-
-    ; "a=5; b=2", häufigste zuerst, höchstens 12
-    static JoinCounts(m) {
-        arr := []
-        for k, c in m
-            arr.Push({k: k, c: c})
-        out := "", used := 0
-        while (arr.Length && used < 12) {
-            bi := 1
-            for i, x in arr
-                if (x.c > arr[bi].c)
-                    bi := i
-            out .= (out = "" ? "" : " | ") arr[bi].k " = " arr[bi].c
-            arr.RemoveAt(bi), used++
-        }
-        return out
-    }
-
-    static SplitCounts(txt) {
-        m := Map()
-        for part in StrSplit(txt, " | ")
-            if RegExMatch(part, "^(.+) = (\d+)$", &q)
-                m[q[1]] := Integer(q[2])
-        return m
-    }
-
-    ; Zustand: NEU = nicht in Skills(), PRUEFEN = wird fast immer anders gelesen als der Name
-    ; (vielleicht ein ähnlich heißender neuer Skill), OK = bekannt
-    static SkillLogState(e) {
-        if !e.known
-            return "NEU"
-        ; OCR-Fehler streuen über viele Schreibweisen, ein ähnlich heißender neuer Skill
-        ; wird dagegen fast immer gleich gelesen
-        groups := Map(), all := 0
-        for v, c in e.vars {
-            k := this.FoldSkill(v)
-            groups[k] := groups.Get(k, 0) + c, all += c
-        }
-        top := this.TopKey(groups), s := this.TopKey(e.sus)
-        if (s != "" && e.sus[s] >= 2)
-            return "PRUEFEN"
-        return (all >= 3 && top != this.FoldSkill(e.name) && groups[top] >= all * 0.6) ? "PRUEFEN" : "OK"
-    }
-
-    ; Log laden (einmal je Programmlauf; Datei weg = leeres Log)
-    static SkillLogData() {
-        path := this.SkillLogPath()
-        if (IsObject(this.SkLog) && this.SkLogFor = path && FileExist(path))
-            return this.SkLog
-        lg := {rolls: 0, none: 0, first: "", last: "", list: []}
-        if FileExist(path)
-            for line in StrSplit(FileRead(path, "UTF-8"), "`n", "`r") {
-                f := StrSplit(line, "`t")
-                if (f.Length < 6)
-                    continue
-                if (f[1] = "@" && f.Length >= 6)
-                    lg.rolls := Integer(f[3]), lg.none := Integer(f[4]), lg.first := f[5], lg.last := f[6]
-                else if (f.Length >= 8 && (f[1] = "NEU" || f[1] = "PRUEFEN" || f[1] = "OK") && IsInteger(f[2])) {
-                    ; war unbekannt, steht inzwischen in der Skill-Liste -> zusammenführen
-                    known := f[1] != "NEU" || this.NearestSkill(f[4]).rel = 0
-                    e := known ? this.SkillLogEntry(lg, f[1] = "NEU" ? this.NearestSkill(f[4]).name : f[4]) : this.NewSkillEntry(f[4], false)
-                    if !known
-                        lg.list.Push(e)
-                    e.count += Integer(f[2])
-                    e.first := (e.first = "" || StrCompare(f[5], e.first) < 0) ? f[5] : e.first
-                    e.last := StrCompare(f[6], e.last) > 0 ? f[6] : e.last
-                    for k, c in this.SplitCounts(f[7])
-                        e.cls[k] := e.cls.Get(k, 0) + c
-                    for k, c in this.SplitCounts(f[8])
-                        e.vars[k] := e.vars.Get(k, 0) + c
-                    for k, c in this.SplitCounts(f.Length >= 9 ? f[9] : "")
-                        if (this.FoldSkill(k) != this.FoldSkill(e.name))
-                            e.sus[k] := e.sus.Get(k, 0) + c
-                }
-            }
-        this.SkLog := lg, this.SkLogFor := path
-        return lg
-    }
-
-    static SaveSkillLog(lg) {
-        groups := Map("NEU", [], "PRUEFEN", [], "OK", [])
-        for e in lg.list {
-            if !e.known
-                e.name := this.TopKey(e.vars)
-            g := groups[this.SkillLogState(e)], pos := g.Length + 1
-            for i, x in g
-                if (e.count > x.count) {
-                    pos := i
-                    break
-                }
-            g.InsertAt(pos, e)
-        }
-        out := "# Vendetta Skill-Log (Format 1)`r`n"
-            . "# Enthält nur Skills, Klassen, Anzahl, Datum und Programmversion. Wird nicht automatisch verschickt.`r`n"
-            . "# NEU = fehlt noch in Vendetta, PRUEFEN = Schreibweise weicht ab, OK = bekannt`r`n"
-            . "# Zeile @: Version, Rolls, davon ohne lesbaren Skill, erster Tag, letzter Tag`r`n"
-            . "# Status, Anzahl, Klasse, Skill, zuerst, zuletzt, Klassen-Lesarten, Skill-Lesarten, Verdacht (alle Lesungen eines Rolls einig), ähnlichster bekannter Skill`r`n"
-            . "@`t" this.AppVersion "`t" lg.rolls "`t" lg.none "`t" lg.first "`t" lg.last "`r`n"
-        for st in ["NEU", "PRUEFEN", "OK"]
-            for e in groups[st] {
-                near := ""
-                if (st = "NEU")
-                    n := this.NearestSkill(e.name), near := n.name " (" Round(n.rel * 100) "% anders)"
-                out .= st "`t" e.count "`t" this.TopKey(e.cls) "`t" e.name "`t" e.first "`t" e.last "`t"
-                    . this.JoinCounts(e.cls) "`t" this.JoinCounts(e.vars) "`t" this.JoinCounts(e.sus) "`t" near "`r`n"
-            }
-        DirCreate(this.LogDir)
-        ; erst daneben schreiben, dann austauschen: ein Absturz lässt nie eine halbe Datei zurück
-        path := this.SkillLogPath(), tmp := path ".tmp"
-        f := FileOpen(tmp, "w", "UTF-8")
-        f.Write(out), f.Close()
-        FileMove(tmp, path, 1)
-    }
-
-    ; {rolls, skills, neu, pruefen} für die Anzeige
-    static SkillLogInfo() {
-        r := {rolls: 0, skills: 0, neu: 0, pruefen: 0}
-        if !FileExist(this.SkillLogPath())
-            return r
-        lg := this.SkillLogData()
-        r.rolls := lg.rolls, r.skills := lg.list.Length
-        for e in lg.list {
-            st := this.SkillLogState(e)
-            r.neu += (st = "NEU"), r.pruefen += (st = "PRUEFEN")
-        }
-        return r
-    }
-
     ; Text vor der Zahl, zusammengefaltet
     static LinePrefix(line) {
         RegExMatch(line, "^(.*?)(?=\s*[+-]\s?\d|\s+\d|$)", &m)
@@ -1190,22 +901,32 @@ AutoHoehe=800
         } finally DllCall("DeleteObject", "ptr", out)
     }
 
-    static ReadStats() {
+    ; Tooltip lesen. v = Lesart: Dasselbe Bild mit derselben Einstellung scheitert immer
+    ; gleich, deshalb nimmt jede Wiederholung eine andere Vergrößerung/Aufhellung.
+    static ReadStats(v := 0) {
         auto := this.AutoArea()
         this.LastRect := this.CaptureRect()
         scale := Integer(this.Ini("OCR", auto ? "SkalierungAuto" : "Skalierung", auto ? "2" : "3"))
         gray := this.Ini("OCR", "Graustufen", "1") = "1"
         inv := this.Ini("OCR", "Invertieren", "0") = "1"
-        text := this.SectionText(this.OcrRect(this.LastRect, scale, gray, inv))
-        if (this.StatKey(text, []) != "")
-            return text
-        ; nichts Brauchbares erkannt -> gleich noch einmal mit aufgehellten Farben
-        anchor := this.LastAnchor, bright := ""
-        try bright := this.SectionText(this.OcrBright(this.LastRect, 2.5))
-        if (this.StatKey(bright, []) != "")
-            return bright
-        this.LastAnchor := anchor
-        return text
+        ; [Art, Vergrößerung, Glättung bzw. Graustufen, Invertieren]
+        plan := [["roh", scale, gray, inv], ["hell", 2.5, 7, 0], ["hell", 2.25, 3, 0], ["hell", 2.75, 7, 0]
+            , ["hell", 1.5, 7, 0], ["hell", 2, 3, 0], ["roh", 2, 1, 1], ["hell", 3, 7, 0]]
+        ; die ersten beiden gehören zusammen: normal, sonst gleich aufgehellt
+        tries := v = 0 ? [plan[1], plan[2]] : [plan[Mod(v, plan.Length - 1) + 2]]
+        keep := "", keepText := ""
+        for p in tries {
+            s := p[2]
+            try s := Min(s, (this.OcrLib().MaxImageDimension - 10) / Max(this.LastRect[3], this.LastRect[4]))
+            text := ""
+            try text := this.SectionText(p[1] = "hell" ? this.OcrBright(this.LastRect, s, p[3]) : this.OcrRect(this.LastRect, s, p[3], p[4]))
+            if (this.StatKey(text, []) != "")
+                return text
+            if (text != "" || !IsObject(keep))
+                keep := this.LastAnchor, keepText := text
+        }
+        this.LastAnchor := keep
+        return keepText
     }
 
     ; Ausschnitt um die zuletzt gefundenen Abschnitte (nur der Tooltip)
@@ -1223,9 +944,28 @@ AutoHoehe=800
     ; "Kein Treffer" stützt sich damit möglichst nie auf nur eine Lesung.
     static ReadMore(text, targets) {
         texts := [text]
+        this.ReadMoreInto(texts, targets)
+        ; nur eine einzige Lesung gelungen und kein Treffer -> Tooltip ist wohl verschwunden:
+        ; neu anfahren und nochmal, damit nichts ungesehen weggerollt wird
+        loop 2 {
+            if (texts.Length >= 2 || this.StopReq || !IsObject(this.HoverAt) || this.Evaluate(texts, targets).ok)
+                break
+            this.Hover(this.HoverAt, A_Index)
+            this.Pause(250)
+            this.ReadMoreInto(texts, targets)
+        }
+        return texts
+    }
+
+    static ReadMoreInto(texts, targets) {
         for v in [[2.5, 2, 7], [2.75, 2, 7], [2.25, 2, 3], [3, 1, 0], [4, 0, 0]] {
             if (this.StopReq || this.Evaluate(texts, targets).ok)
                 break
+            ; Maus wurde verschoben -> zurück aufs Item, sonst ist der Tooltip weg
+            if (IsObject(this.HoverAt) && !this.AtPoint(this.HoverAt)) {
+                this.Hover(this.HoverAt)
+                this.Pause(250)
+            }
             rect := this.TooltipRect()
             anchor := this.LastAnchor
             scale := v[1]
@@ -1237,7 +977,6 @@ AutoHoehe=800
             }
             this.LastAnchor := anchor
         }
-        return texts
     }
 
     ; Zeilen sauber untereinander (nach Bildschirmhöhe sortiert). Sind in [Ziele]
@@ -1276,6 +1015,8 @@ AutoHoehe=800
                     anchor := l
                     break
                 }
+            if (!IsObject(anchor) && InStr(sect, "Ident"))
+                anchor := this.GuessIdent(all)
             if !IsObject(anchor)
                 continue       ; Abschnitt nicht zu sehen
             if (!IsObject(this.LastAnchor) || anchor.y < this.LastAnchor.y)
@@ -1348,6 +1089,98 @@ AutoHoehe=800
         ok := (t.op = ">=") ? (top >= t.val) : (t.op = "<=") ? (top <= t.val) : (top = t.val)
         sure := agree >= 2 || (t.op = ">=" && ok)
         return {state: !sure ? "unsure" : ok ? "hit" : "miss", show: String(top)}
+    }
+
+    ; Überschrift "[Effect of Identification]" nicht gelesen? Dann an den Werten erkennen:
+    ; Nur dort stehen mehrere bekannte Stats mit Nachkommastelle untereinander
+    ; ("P. Def +117.8"). Oben im Tooltip sind es ganze Zahlen, Prozente oder Aufzählungen.
+    static GuessIdent(all) {
+        hits := []
+        for l in all
+            if (RegExMatch(l.t, "\d[.,]\d") && this.IsStatLine(l.t))
+                hits.Push(l)
+        for a in hits {
+            same := 0
+            for b in hits
+                same += (Abs(a.x - b.x) < 25 && b.y >= a.y && b.y - a.y < 250)
+            if (same < 2)
+                continue
+            ; direkt darüber weitere Stats, deren Komma nur nicht erkannt wurde ("P. Def +113B")?
+            top := a, i := all.Length
+            while (i >= 1) {
+                l := all[i], i--
+                if (l.y < top.y && top.y - l.y <= 26 && Abs(l.x - a.x) < 25) {
+                    ; "+30" hat nie ein Komma gehabt (Enhance-/Erweckungs-Wert) -> dort ist Schluss
+                    if (!this.IsStatLine(l.t) || !RegExMatch(l.t, "\d{3}|\d[BSg]\s*$|\d[.,]\d"))
+                        break
+                    top := l
+                }
+            }
+            return {t: "[Effect of Identification]", x: a.x, y: top.y - 5, w: 150, h: a.h}
+        }
+        return ""
+    }
+
+    ; einzelner bekannter Stat mit Zahl (keine Aufzählung, kein Prozentwert)
+    static IsStatLine(t) {
+        if (!RegExMatch(t, "\d") || InStr(t, "%") || RegExMatch(t, "\p{L},\s"))
+            return false
+        for s in this.Stats()
+            if (s.en != "Slots")
+                for n in s.names
+                    if this.FindName(t, n, true)
+                        return true
+        return false
+    }
+
+    ; Zahlen einer Lesung als Ziffernfolgen ("+117.8" -> 1178), Lesefehler angeglichen
+    static Nums(text) {
+        out := Map()
+        for line in StrSplit(text, "`n", "`r") {
+            if (SubStr(line, 1, 1) = "§" || this.IsEmptySlot(line))
+                continue
+            rest := SubStr(line, StrLen(this.LinePrefix(line)) + 1)
+            rest := StrReplace(StrReplace(StrReplace(StrReplace(rest, "B", "8", true), "S", "5", true), "g", "9", true), "O", "0", true)
+            d := RegExReplace(rest, "\D")
+            if (StrLen(d) >= 2)
+                out[d] := true
+        }
+        return out
+    }
+
+    ; Zeigen beide Lesungen denselben Wurf? Verglichen werden die Zahlen, nicht der Text:
+    ; derselbe Tooltip wird je nach OCR-Einstellung verschieden geschrieben gelesen.
+    static SameTip(a, b) {
+        na := this.Nums(a), nb := this.Nums(b), common := 0, strong := 0, onlyA := 0, onlyB := 0
+        if (!na.Count || !nb.Count)
+            return false
+        for d in na
+            if nb.Has(d)
+                common++, strong += (StrLen(d) >= 3)
+            else
+                onlyA += (StrLen(d) >= 3)
+        for d in nb
+            if !na.Has(d)
+                onlyB += (StrLen(d) >= 3)
+        small := Min(na.Count, nb.Count)
+        if (small < 2)
+            return common = small && na.Count = nb.Count
+        ; Erweckung: wenige, oft runde Zahlen -> fast alle müssen übereinstimmen
+        if InStr(a, "§Awak")
+            return common * 4 >= small * 3
+        ; mindestens eine lange Zahl (P. Def, M. Def ...) muss dabei sein: kurze wie "+7.8" gleichen sich zufällig
+        ; haben beide eigene lange Zahlen, widersprechen sie sich -> dann müssen zwei übereinstimmen
+        if (onlyA && onlyB)
+            return strong >= 2
+        return strong >= 2 || (common * 2 >= small && (strong ? common >= 2 : common >= 4))
+    }
+
+    ; stimmt die Lesung mit irgendeiner Lesung des vorigen Wurfs überein?
+    static SameAny(text, list) {
+        for t in list
+            if this.SameTip(text, t)
+                return true
+        return false
     }
 
     ; Bruchstücke derselben Zeile ("Critical Power" + "+10.7") wieder verbinden
@@ -1656,68 +1489,252 @@ AutoHoehe=800
             summary: Trim(summary), detail: detail}
     }
 
-    ; ------------------------------------------------------------------ Ablauf
-    ; Maus hinbewegen und kurz warten, damit das Spiel den Button "sieht"
-    static MoveTo(p) {
-        MouseMove(p[1], p[2], 0)
-        Sleep(60)
-    }
-
-    ; wie ein Mensch aufs Item fahren: von schräg unten in kleinen Schritten
-    ; heranfahren und kurz wackeln – sonst zeigt das Spiel den Tooltip nicht
-    static Hover(p) {
-        CoordMode("Mouse", "Screen")
-        x := p[1], y := p[2], d := 40
-        MouseMove(x - d, y + d, 0)
-        Sleep(40)
-        loop 8 {
-            f := A_Index / 8
-            MouseMove(Round(x - d + d * f), Round(y + d - d * f), 0)
-            Sleep(15)
-        }
-        Sleep(80)
-        MouseMove(x + 3, y + 2, 0)
-        Sleep(40)
+    ; ------------------------------------------------------------------ Maus
+    ; Alle Bewegungen laufen hierüber. Die Maus des Nutzers wird nie gesperrt: geklickt wird fest
+    ; auf Koordinaten, und war jemand an der Maus, wird das Item einfach neu angefahren.
+    static Mv(x, y) {
         MouseMove(x, y, 0)
     }
 
-    static RunSteps(steps) {
+    static Tick() {
+        return A_TickCount
+    }
+
+    static Pause(ms) {
+        Sleep(ms)
+    }
+
+    static MousePos(&x, &y) {
         CoordMode("Mouse", "Screen")
+        MouseGetPos(&x, &y)
+    }
+
+    ; steht die Maus (ungefähr) auf dem Punkt?
+    static AtPoint(p, tol := 14) {
+        this.MousePos(&x, &y)
+        return Abs(x - p[1]) <= tol && Abs(y - p[2]) <= tol
+    }
+
+    static Button(p, btn, down) {
+        Click(p[1] " " p[2] " " btn " " (down ? "Down" : "Up"))
+    }
+
+    ; Klick wie von Hand: in Schritten auf den Knopf fahren, warten bis der Tooltip des Items
+    ; weg ist (er verdeckt den Enhance-Knopf), Taste 50 ms halten. Ein Klick mit 0 ms geht im
+    ; Spiel gelegentlich verloren.
+    static ClickAt(p, btn := "Left", times := 1) {
+        CoordMode("Mouse", "Screen")
+        this.Mv(p[1] - 10, p[2] + 4)
+        this.Pause(90)
+        this.Mv(p[1] - 4, p[2] + 1)
+        this.Pause(25)
+        this.Mv(p[1], p[2])
+        this.Pause(90)
+        loop times {
+            this.Button(p, btn, true)
+            this.Pause(50)
+            this.Button(p, btn, false)
+            this.Pause(times > 1 ? 60 : 30)
+        }
+    }
+
+    ; Aufs Item fahren, in kleinen Schritten und mit Wackeln - ein Sprung löst im Spiel keinen
+    ; Tooltip aus. Jede Wiederholung (n) kommt aus einer anderen Richtung und trifft eine etwas
+    ; andere Stelle; vorher verlässt die Maus den Platz, damit der Tooltip neu aufgebaut wird.
+    static Hover(p, n := 0) {
+        static dirs := [[-40, 40], [-46, 4], [-34, -38], [2, -46], [-56, 20]]
+        static offs := [[0, 0], [4, 3], [-4, -3], [5, -4], [-5, 4]]
+        CoordMode("Mouse", "Screen")
+        k := Mod(n, dirs.Length) + 1
+        dx := dirs[k][1], dy := dirs[k][2], x := p[1] + offs[k][1], y := p[2] + offs[k][2]
+        this.Mv(x + dx, y + dy)
+        this.Pause(n ? 160 : 60)
+        loop 8 {
+            f := 1 - A_Index / 8
+            this.Mv(Round(x + dx * f), Round(y + dy * f))
+            this.Pause(15)
+        }
+        this.Pause(70)
+        for w in [[3, 2], [-2, 1], [0, 0]] {
+            this.Mv(x + w[1], y + w[2])
+            this.Pause(35)
+        }
+    }
+
+    ; ------------------------------------------------------------------ Spielfenster
+    ; oberstes Fenster an einem Punkt (0 = keins)
+    static RootAt(p) {
+        h := DllCall("WindowFromPoint", "int64", (p[2] << 32) | (p[1] & 0xFFFFFFFF), "ptr")
+        return h ? DllCall("GetAncestor", "ptr", h, "uint", 2, "ptr") : 0
+    }
+
+    static ActiveRoot() {
+        h := WinExist("A")
+        return h ? DllCall("GetAncestor", "ptr", h, "uint", 2, "ptr") : 0
+    }
+
+    ; Beim Start gilt das Fenster unter den Punkten nur dann als Spiel, wenn es auch das aktive
+    ; ist (oder Vendetta selbst aktiv ist) - sonst liegt vielleicht etwas anderes davor.
+    static LooksLikeGame(h) {
+        if (!h || this.IsOwnWindow(h))
+            return false
+        act := this.ActiveRoot()
+        return !act || act = h || this.IsOwnWindow(act)
+    }
+
+    static IsOwnWindow(h) {
+        try return WinGetPID("ahk_id " h) = ProcessExist()
+        return false
+    }
+
+    static GameAlive() {
+        return WinExist("ahk_id " this.GameHwnd) ? true : false
+    }
+
+    static GameToFront() {
+        if !this.GameHwnd
+            return
+        try {
+            if !WinActive("ahk_id " this.GameHwnd) {
+                WinActivate("ahk_id " this.GameHwnd)
+                this.Pause(200)
+            }
+        }
+    }
+
+    ; Liegt an allen Punkten wirklich das Spielfenster? Sonst nicht klicken, sondern warten:
+    ; ein Klick in ein anderes Fenster ist die häufigste Art, sich zu "verklicken".
+    ; Rückgabe "" = alles gut, sonst der Grund zum Anhalten.
+    static WaitGame(points, timeout := 60000) {
+        t0 := this.Tick()
+        loop {
+            if this.StopReq
+                return ""
+            bad := ""
+            for p in points {
+                h := this.RootAt(p)
+                if !this.GameHwnd {
+                    if this.LooksLikeGame(h)
+                        this.GameHwnd := h
+                    else {
+                        bad := this.IsOwnWindow(h) ? "Vendetta verdeckt das Spielfenster" : "Das Spielfenster ist nicht im Vordergrund"
+                        break
+                    }
+                }
+                if (h != this.GameHwnd) {
+                    bad := "Das Spielfenster ist verdeckt"
+                    break
+                }
+            }
+            if (this.GameHwnd && !this.GameAlive())
+                return "Das Spielfenster wurde geschlossen."
+            if (bad = "") {
+                this.GameToFront()
+                return ""
+            }
+            if this.GameHwnd
+                this.GameToFront()
+            if (this.Tick() - t0 > timeout)
+                return bad "."
+            this.Status(bad " – warte ...")
+            this.Pause(300)
+        }
+    }
+
+    ; Punkte, die der Ablauf benutzt
+    static UsedPoints(steps) {
+        out := [], seen := Map()
+        for st in steps
+            for n in this.StepPoints(st)
+                if !seen.Has(n) {
+                    seen[n] := true
+                    try out.Push(this.GetPoint(n))
+                }
+        return out
+    }
+
+    ; n = wievielter Anlauf in Folge ohne Änderung. Ab dem zweiten wird leicht versetzt geklickt:
+    ; war der Punkt am Rand des Knopfs eingemessen, trifft eine der Stellen.
+    static RunSteps(steps, n := 0) {
+        static offs := [[0, 0], [0, -3], [-5, -2], [5, -2], [0, 3], [-3, -5]]
+        CoordMode("Mouse", "Screen")
+        o := offs[Mod(this.ClickOff + n, offs.Length) + 1]
         for st in steps {
             if this.StopReq
                 return
             a := st[1]
-            if (a = "click") {
+            if (a = "click" || a = "rclick" || a = "dclick") {
                 p := this.GetPoint(st[2])
-                this.MoveTo(p)
-                Click()
-            } else if (a = "rclick") {
-                p := this.GetPoint(st[2])
-                this.MoveTo(p)
-                Click("Right")
-            } else if (a = "dclick") {
-                p := this.GetPoint(st[2])
-                this.MoveTo(p)
-                Click(2)
+                this.ClickAt([p[1] + o[1], p[2] + o[2]], a = "rclick" ? "Right" : "Left", a = "dclick" ? 2 : 1)
             } else if (a = "hover") {
-                this.Hover(this.GetPoint(st[2]))
+                this.Hover(this.GetPoint(st[2]), this.HoverOff + n)
             } else if (a = "drag") {
                 p1 := this.GetPoint(st[2]), p2 := this.GetPoint(st[3])
-                MouseMove(p1[1], p1[2], 0)
-                Sleep(60)
-                Click("Down")
-                Sleep(150)
-                MouseMove(p2[1], p2[2], 5)
-                Sleep(150)
-                Click("Up")
+                this.Mv(p1[1], p1[2])
+                this.Pause(90)
+                this.Button(p1, "Left", true)
+                this.Pause(150)
+                loop 10 {
+                    this.Mv(Round(p1[1] + (p2[1] - p1[1]) * A_Index / 10), Round(p1[2] + (p2[2] - p1[2]) * A_Index / 10))
+                    this.Pause(20)
+                }
+                this.Pause(150)
+                this.Button(p2, "Left", false)
             } else if (a = "key") {
-                Send("{" st[2] "}")
+                Send("{" st[2] " down}")
+                this.Pause(50)
+                Send("{" st[2] " up}")
             } else if (a = "wait") {
-                Sleep(Integer(st[2]))
+                this.Pause(Integer(st[2]))
             } else {
                 throw Error("Unbekannter Schritt: " a)
             }
         }
+    }
+
+    ; Auf den neuen Tooltip warten: lesen, und solange nichts oder noch der alte Wurf zu sehen
+    ; ist, neu anfahren und mit anderer Einstellung lesen. Klickt NIE auf Enhance.
+    ; Rückgabe: {text, key, changed, hovers, rounds}
+    static ReadTip(prevTexts, targets, waitChg, maxWait, maxMiss) {
+        hovers := 0, rounds := 0, v := 0, staleRounds := 0
+        text := this.ReadStats()
+        loop {
+            t0 := this.Tick(), last := t0, old := ""
+            loop {
+                key := this.StatKey(text, targets)
+                stale := key != "" && waitChg && this.SameAny(text, prevTexts)
+                if stale
+                    old := text
+                if ((key != "" && !stale) || this.StopReq || this.Tick() - t0 >= maxWait)
+                    break
+                if (IsObject(this.HoverAt) && (this.Tick() - last >= (key = "" ? 400 : 900) || !this.AtPoint(this.HoverAt))) {
+                    hovers++
+                    this.Hover(this.HoverAt, this.HoverOff + hovers)
+                    this.Pause(230)
+                    last := this.Tick()
+                } else
+                    this.Pause(120)
+                if (key = "")
+                    v++
+                text := this.ReadStats(v)
+            }
+            if (key != "" || this.StopReq)
+                break
+            ; am Rundenende leer, zwischendurch war aber der alte Wurf zu sehen: Tooltip und OCR gehen also,
+            ; es hat sich nur nichts geändert. Zur Sicherheit erst nach der zweiten solchen Runde, denn der
+            ; Tooltip verschwindet auch genau dann, wenn der neue Wurf ankommt.
+            if (old != "" && ++staleRounds >= 2) {
+                text := old, key := this.StatKey(old, targets)
+                break
+            }
+            rounds++
+            if (rounds >= maxMiss)
+                break
+            this.Status("Tooltip nicht zu sehen – neuer Anlauf " rounds " / " maxMiss)
+            if (this.WaitGame(IsObject(this.HoverAt) ? [this.HoverAt] : []) != "")
+                break
+        }
+        return {text: text, key: key, changed: key != "" && !(waitChg && this.SameAny(text, prevTexts)), hovers: hovers, rounds: rounds}
     }
 
     ; ------------------------------------------------------------------ Start / Stopp
@@ -1770,78 +1787,74 @@ AutoHoehe=800
             targets  := this.ReadTargets()
             maxTries := Integer(this.Ini("Allgemein", "MaxVersuche", "100"))
             waitRead := Integer(this.Ini("Allgemein", "WartenVorLesen", "600"))
-            maxMiss  := Integer(this.Ini("Allgemein", "MaxUnlesbar", "3"))
+            maxMiss  := Integer(this.Ini("Allgemein", "MaxUnlesbar", "8"))
             waitChg  := this.Ini("Allgemein", "AufAenderungWarten", "1") = "1"
             maxWait  := Integer(this.Ini("Allgemein", "MaxWartezeit", "4000"))
-            maxSame  := Integer(this.Ini("Allgemein", "MaxUnveraendert", "3"))
+            maxSame  := Integer(this.Ini("Allgemein", "MaxUnveraendert", "8"))
             same := 0
-            prevText := ""
-            hoverP := ""
+            prevTexts := []      ; alle Lesungen des vorigen Wurfs
+            this.HoverAt := "", this.GameHwnd := 0, this.ClickOff := 0, this.HoverOff := 0
+            no := 0              ; gezählt werden Rolls; ein neuer Anlauf ohne Änderung zählt nicht mit
             hp := this.HoverPoint()
             if (hp != "")
-                try hoverP := this.GetPoint(hp)
+                try this.HoverAt := this.GetPoint(hp)
+            points := this.UsedPoints(steps)
             DirCreate(this.LogDir)
             logFile := this.LogDir "\run_" FormatTime(, "yyyyMMdd_HHmmss") ".txt"
             FileAppend("# " this.ArtName(this.Art()) "`n", logFile, "UTF-8")
             result := "Maximale Versuche (" maxTries ") erreicht."
 
             ; Startverzögerung (in 100-ms-Schritten, damit Stopp sofort greift)
-            endT := A_TickCount + this.StartDelay
-            while (A_TickCount < endT && !this.StopReq) {
-                this.Status("Start in " Ceil((endT - A_TickCount) / 1000) " s – Spielfenster aktivieren!")
-                Sleep(100)
+            endT := this.Tick() + this.StartDelay
+            while (this.Tick() < endT && !this.StopReq) {
+                this.Status("Start in " Ceil((endT - this.Tick()) / 1000) " s – Spielfenster aktivieren!")
+                this.Pause(100)
             }
-            ; Ausgangswerte merken, um nach dem Klick die Veränderung zu erkennen
-            if waitChg
-                try prevText := this.ReadStats()
+            ; Ausgangswerte merken, um nach dem Klick die Veränderung zu erkennen. Dafür erst aufs
+            ; Item fahren - sonst gälte beim ersten Versuch auch der alte Wurf als neu.
+            why := this.WaitGame(points)
+            if (why = "" && waitChg && !this.StopReq) {
+                if IsObject(this.HoverAt) {
+                    this.Hover(this.HoverAt)
+                    this.Pause(300)
+                }
+                try prevTexts := [this.ReadStats()]
+            }
 
             loop {
                 ; "Unbegrenzt" wird laufend gelesen, lässt sich also auch mitten im Lauf umschalten
                 unlimited := this.Unlimited()
-                if (A_Index > maxTries && !unlimited)
+                if (!same && no >= maxTries && !unlimited)
                     break
                 if this.StopReq {
-                    result := "Gestoppt nach " (A_Index - 1) " Versuchen."
+                    result := "Gestoppt nach " no " Versuchen."
                     break
                 }
-                this.Status("Erweckung " A_Index " / " (unlimited ? "∞" : maxTries))
-                this.RunSteps(steps)
+                if !same
+                    no++
+                if (why = "")
+                    why := this.WaitGame(points)
+                if (why != "") {
+                    warn := true
+                    result := why "`nAngehalten nach " (no - 1) " Versuchen."
+                    FileAppend("[" no "] " why "  -> angehalten`n", logFile, "UTF-8")
+                    break
+                }
+                this.Status("Erweckung " no " / " (unlimited ? "∞" : maxTries) (same ? "   (keine Änderung, Anlauf " same + 1 " / " maxSame ")" : ""))
+                this.RunSteps(steps, same)
                 if this.StopReq {
-                    result := "Gestoppt bei Versuch " A_Index "."
+                    result := "Gestoppt bei Versuch " no "."
                     break
                 }
-                Sleep(waitRead)
-                text := this.ReadStats()
-                prevKey := this.StatKey(prevText, targets)
+                this.Pause(waitRead)
                 ; Erst weiter, wenn wirklich Stats gelesen wurden (und bei waitChg neue).
-                ; Eine leere Lesung zählt NIE als Änderung, es wird nur neu gehovert -
-                ; ohne erneut auf Enhance zu klicken.
-                misses := 0
-                loop {
-                    t0 := A_TickCount, lastHover := t0
-                    key := this.StatKey(text, targets)
-                    while ((key = "" || (waitChg && key = prevKey)) && A_TickCount - t0 < maxWait && !this.StopReq) {
-                        ; kein Tooltip zu sehen -> alle ~0,8 s nochmal drüberfahren
-                        if (IsObject(hoverP) && key = "" && A_TickCount - lastHover > 800) {
-                            this.Hover(hoverP)
-                            Sleep(250)
-                            lastHover := A_TickCount
-                        }
-                        Sleep(150)
-                        text := this.ReadStats()
-                        key := this.StatKey(text, targets)
-                    }
-                    if (key != "" || this.StopReq)
-                        break
-                    misses++
-                    if (misses >= maxMiss)
-                        break
-                    this.Status("Tooltip nicht lesbar – neuer Versuch " misses " / " maxMiss)
-                }
+                ; Eine leere Lesung zählt NIE als Änderung.
+                r := this.ReadTip(prevTexts, targets, waitChg, same ? Min(maxWait, 3000) + 250 * same : maxWait, maxMiss)
+                text := r.text, key := r.key
                 if (key = "") {
-                    FileAppend("[" A_Index "] NICHT LESBAR  -> angehalten`n", logFile, "UTF-8")
+                    FileAppend("[" no "] NICHT LESBAR nach " r.hovers " Anfahrten  -> angehalten`n", logFile, "UTF-8")
                     if this.StopReq
-                        result := "Gestoppt bei Versuch " A_Index " (Werte nicht gelesen)."
+                        result := "Gestoppt bei Versuch " no " (Werte nicht gelesen)."
                     else {
                         warn := true
                         result := "Erweckungs-Stats nicht lesbar – angehalten, damit nichts verloren geht.`n"
@@ -1850,45 +1863,60 @@ AutoHoehe=800
                     }
                     break
                 }
-                changed := key != prevKey
-                prevText := text
+                changed := r.changed
+                if (waitChg && !changed) {
+                    ; Verklickt, Klick verschluckt oder Spiel hängt kurz: nicht gleich aufgeben, sondern
+                    ; leicht versetzt nochmal klicken. Der Wurf ist schon beurteilt, deshalb sofort weiter -
+                    ; je kürzer der Abstand zur letzten Lesung, desto sicherer ist nichts Neues da.
+                    same++
+                    FileAppend("[" no "] keine Änderung, Anlauf " same " / " maxSame "`n", logFile, "UTF-8")
+                    ; sicherheitshalber trotzdem prüfen: sieht es nach Treffer aus, wird ganz normal nachgelesen
+                    e := this.Evaluate([text], targets)
+                    if (e.ok || e.unsure) {
+                        texts := this.ReadMore(text, targets), e := this.Evaluate(texts, targets)
+                        if (e.ok || e.unsure) {
+                            found := e.ok, warn := !e.ok
+                            result := (e.ok ? "ZIELWERTE ERREICHT nach " no " Versuchen!" : "WERT UNKLAR bei Versuch " no " – angehalten, bitte selbst prüfen:") "`n`n" e.detail
+                            break
+                        }
+                    }
+                    if (same < maxSame)
+                        continue
+                    warn := true
+                    result := "Werte haben sich " same "x hintereinander nicht verändert – Abbruch.`n"
+                        . "(Steine leer? Erweckungsfenster zu? Button-Punkt richtig?)"
+                    break
+                }
+                ; hat es erst versetzt geklappt, dort weitermachen
+                this.ClickOff += same, this.HoverOff += r.hovers, same := 0
 
                 texts := this.ReadMore(text, targets)
-                if (changed || !waitChg)
-                    this.TrackSkills(texts)
+                prevTexts := texts
                 e := this.Evaluate(texts, targets)
-                entry := "[" A_Index "] " e.summary (e.ok ? "  -> TREFFER" : e.unsure ? "  -> UNKLAR, angehalten" : "  -> weiter") "`n"
+                entry := "[" no "] " e.summary (e.ok ? "  -> TREFFER" : e.unsure ? "  -> UNKLAR, angehalten" : "  -> weiter")
+                    . (r.hovers ? "   (Tooltip nach " r.hovers "x Neuanfahren)" : "")
+                    . "`n"
                 for t in texts
                     entry .= "    " A_Index ": " StrReplace(StrReplace(t, "`r"), "`n", " | ") "`n"
                 FileAppend(entry, logFile, "UTF-8")
 
                 if e.ok {
                     found := true
-                    result := "ZIELWERTE ERREICHT nach " A_Index " Versuchen!`n`n" e.detail
+                    result := "ZIELWERTE ERREICHT nach " no " Versuchen!`n`n" e.detail
                     break
                 }
                 if e.unsure {
                     warn := true
-                    result := "WERT UNKLAR bei Versuch " A_Index " – angehalten, bitte selbst prüfen:`n`n" e.detail
+                    result := "WERT UNKLAR bei Versuch " no " – angehalten, bitte selbst prüfen:`n`n" e.detail
                         . "`nPasst der Wert nicht, einfach wieder starten."
                     break
-                }
-
-                if (waitChg && !changed) {
-                    same++
-                    if (same >= maxSame) {
-                        result := "Werte haben sich " same "x hintereinander nicht verändert – Abbruch.`n"
-                            . "(Steine leer? Erweckungsfenster zu? Button-Punkt richtig?)"
-                        break
-                    }
-                } else {
-                    same := 0
                 }
             }
         } catch as err {
             result := "Fehler: " err.Message
         }
         this.Running := false
+        this.HoverAt := ""
         this.Status("")
         if warn
             SoundBeep(500, 900)
@@ -1907,11 +1935,13 @@ AutoHoehe=800
         if this.NeedCalibration()
             return
         try {
-            text := this.ReadStats()
             targets := this.ReadTargets()
             this.StopReq := false
+            text := ""
+            loop 4
+                if (this.StatKey(text := this.ReadStats(A_Index - 1), targets) != "")
+                    break
             texts := this.ReadMore(text, targets)
-            this.TrackSkills(texts, false)
             e := this.Evaluate(texts, targets)
             if this.OnTest {
                 this.OnTest.Call(text, e.detail, e.ok)
