@@ -1630,6 +1630,7 @@ AutoHoehe=800
             this.Pause(250)
             this.ReadMoreInto(texts, targets)
         }
+        this.AddBoxes(texts, targets)
         return texts
     }
 
@@ -1727,6 +1728,7 @@ AutoHoehe=800
     ; leerer Slot unten im Tooltip: "(Empty)", auch verlesen ("(Ernpty)", "(Envty)")
     static IsEmptySlot(t) {
         return RegExMatch(t, "i)^[^\p{L}\d(]*\(\S{3,7}$") || RegExMatch(t, "i)\bE(m|rn|n|nv)pty\b")
+            || RegExMatch(t, "i)^[^\p{L}\d]{0,4}Leer[^\p{L}\d]{0,3}$")
     }
 
     ; Anzahl der Slots aus den Höhen; eine übersehene Zeile dazwischen wird am
@@ -1743,27 +1745,202 @@ AutoHoehe=800
         return Min(n, Max(4, ys.Length))
     }
 
+    ; ------------------------------------------------------------------ Slot-Kästchen
+    ; Jeder Slot hat unten im Tooltip ein quadratisches Kästchen mit grauem Rahmen, lückenlos gestapelt.
+    ; Die werden direkt im Bild gezählt - unabhängig von Sprache und Texterkennung, die gleichlautende
+    ; Zeilen untereinander ("(Empty)", "(Leer)") gern verschluckt.
+
+    ; Bildausschnitt als Bildpunkte {bm, bits, w, h}: im Hintergrund aus dem Fenster, sonst vom Bildschirm
+    static Pixels(r) {
+        if IsObject(this.Dev)
+            return this.Dev.Grab(r)
+        sdc := DllCall("GetDC", "ptr", 0, "ptr"), mdc := DllCall("CreateCompatibleDC", "ptr", sdc, "ptr")
+        bi := Buffer(40, 0)
+        NumPut("uint", 40, "int", r[3], "int", -r[4], "ushort", 1, "ushort", 32, bi)
+        bm := DllCall("CreateDIBSection", "ptr", mdc, "ptr", bi, "uint", 0, "ptr*", &bits := 0, "ptr", 0, "uint", 0, "ptr")
+        old := DllCall("SelectObject", "ptr", mdc, "ptr", bm, "ptr")
+        DllCall("BitBlt", "ptr", mdc, "int", 0, "int", 0, "int", r[3], "int", r[4], "ptr", sdc, "int", r[1], "int", r[2], "uint", 0x40CC0020)
+        DllCall("GdiFlush")
+        DllCall("SelectObject", "ptr", mdc, "ptr", old), DllCall("DeleteDC", "ptr", mdc), DllCall("ReleaseDC", "ptr", 0, "ptr", sdc)
+        return {bm: bm, bits: bits, w: r[3], h: r[4]}
+    }
+
+    static PixelBounds() {
+        return IsObject(this.Dev) ? [0, 0, this.Dev.CW, this.Dev.CH] : [SysGet(76), SysGet(77), SysGet(78), SysGet(79)]
+    }
+
+    ; Anzahl leerer Slot-Kästchen im zuletzt gelesenen Tooltip; 0 = sicher keine, -1 = nicht feststellbar
+    static SlotBoxes() {
+        a := this.LastAnchor
+        if (!IsObject(a) || !IsObject(this.LastRect))
+            return -1
+        b := this.PixelBounds()
+        left := RegExMatch(a.t, "i)^\W?(Ef|Awak|Erwa)") ? 30 : 140      ; Überschrift nur halb gelesen -> weiter links suchen
+        x1 := Integer(Max(b[1], a.x - left)), x2 := Integer(Min(b[1] + b[3], a.x + 160))
+        y1 := Integer(Max(b[2], a.y)), y2 := Integer(Min(b[2] + b[4], a.y + 480))
+        if (x2 - x1 < 60 || y2 - y1 < 40)
+            return -1
+        g := this.Pixels([x1, y1, x2 - x1, y2 - y1])
+        try return this.CountBoxes(g, Integer(a.x - x1))
+        finally DllCall("DeleteObject", "ptr", g.bm)
+    }
+
+    ; ax = linker Rand des Textes im Ausschnitt
+    static CountBoxes(g, ax) {
+        w := g.w, h := g.h, bits := g.bits, best := 0, part := false
+        Lum(x, y) => ((c := NumGet(bits, (y * w + x) * 4, "uint")) >> 16 & 255) * 0.3 + (c >> 8 & 255) * 0.59 + (c & 255) * 0.11
+        Gray(x, y) {
+            c := NumGet(bits, (y * w + x) * 4, "uint"), r := c >> 16 & 255, n := c >> 8 & 255, b := c & 255
+            return r >= 45 && r <= 125 && Abs(r - n) <= 12 && Abs(n - b) <= 12
+        }
+        x := 2
+        while (x <= Min(ax + 34, w - 14)) {
+            y := 2
+            while (y < h - 13) {
+                if (Gray(x, y) && Gray(x, y + 5) && Gray(x, y + 11)) {
+                    ya := y, yb := y + 11
+                    while (ya > 0 && Gray(x, ya - 1))
+                        ya--
+                    while (yb < h - 1 && Gray(x, yb + 1))
+                        yb++
+                    best := Max(best, this.BoxGrid(Lum, Gray, x, ya, yb, w))
+                    ; angefangener Rahmen auf dunklem Grund (sehr lange Linien sind der Rand des Tooltips selbst)
+                    part := part || (yb - ya < 130 && Lum(x - 2, (ya + yb) // 2) < 45)
+                    y := yb + 1
+                } else
+                    y += 5
+            }
+            x++
+        }
+        ; Reste eines Rahmens, aber kein vollständiger Stapel (z. B. unten verdeckt): nicht feststellbar
+        return best ? best : part ? -1 : this.NoBoxes(Lum, ax, w, h)
+    }
+
+    ; Ist die senkrechte graue Linie (x, ya..yb) der linke Rand eines Stapels quadratischer Kästchen?
+    ; Rückgabe = Anzahl der leeren (dunklen) Kästchen, 0 = kein Stapel
+    static BoxGrid(Lum, Gray, x, ya, yb, w) {
+        len := yb - ya + 1
+        ; links davon muss durchgehend dunkler Tooltip-Hintergrund sein (sonst ist es irgendein anderer Rahmen)
+        ref := Lum(x - 2, ya), good := 0, all := 0, yy := 1
+        if (ref > 45)
+            return 0
+        while (yy < yb) {
+            all++, good += Abs(Lum(x - 2, yy) - ref) <= 14
+            yy += 3
+        }
+        if (good < all * 0.92)
+            return 0
+        loop 37 {
+            s := A_Index + 11                       ; Kantenlänge 12 bis 48 (im Spiel 20)
+            n := Round(len / s)
+            if (n < 1 || n > 8 || Abs(len - n * s) > 1 || x + s - 1 >= w)
+                continue
+            xr := x + s - 1, ok := true
+            loop 5
+                ok := ok && Gray(xr, Min(yb, ya + (len * A_Index) // 6))
+            k := 0
+            while (ok && k <= n) {
+                yl := k = n ? yb : Min(yb, ya + k * s)
+                loop 4
+                    ok := ok && Gray(x + (s * A_Index) // 5, yl)
+                k++
+            }
+            if !ok
+                continue
+            empty := 0
+            loop n {
+                y0 := ya + (A_Index - 1) * s, sum := 0
+                for f in [[0.3, 0.3], [0.7, 0.3], [0.5, 0.5], [0.3, 0.7], [0.7, 0.7]]
+                    sum += Lum(x + Integer(s * f[1]), Min(yb, y0 + Integer(s * f[2])))
+                empty += sum / 5 < 45
+            }
+            return empty
+        }
+        return 0
+    }
+
+    ; Kein Kästchen gefunden: Ist das untere Ende des Tooltips zu sehen und steht direkt darüber Text?
+    ; Dann hat das Item wirklich keine Slots (0). Sonst -1 = nicht feststellbar.
+    static NoBoxes(Lum, ax, w, h) {
+        cx := Max(0, ax - 2)
+        ref := Lum(cx, 8), ye := 0, y := 8
+        if (ref > 45)
+            return -1
+        while (y < h) {
+            if (Abs(Lum(cx, y) - ref) > 12) {
+                ye := y
+                break
+            }
+            y++
+        }
+        if (ye < 30)
+            return -1
+        hit := 0
+        loop 10
+            hit += Abs(Lum(Min(w - 1, ax + A_Index * 13), ye) - ref) > 12
+        if (hit < 9)
+            return -1
+        y := ye - 2
+        while (y > 8) {
+            x := ax
+            while (x < Min(w, ax + 140)) {
+                if (Lum(x, y) > 75)
+                    return ye - y < 26 ? 0 : -1
+                x += 2
+            }
+            y--
+        }
+        return -1
+    }
+
+    ; gezählte Kästchen zur ersten Lesung schreiben (nur wenn Slots ein Ziel sind)
+    static AddBoxes(texts, targets) {
+        need := false
+        for t in targets
+            need := need || this.IsSlotTarget(t)
+        if (!need || !texts.Length || InStr(texts[1], "§Awak") || RegExMatch(texts[1], "§Kasten="))
+            return
+        n := -1
+        loop 3 {
+            try n := Max(n, this.SlotBoxes())
+            if (n >= 1 || this.StopReq)
+                break
+            this.Pause(120)
+        }
+        if (n >= 0)
+            texts[1] := RTrim(texts[1], "`n") "`n§Kasten=" n "`n"
+    }
+
     ; Ziel "Slots >= 4" (leere Slots) statt eines Stat-Namens?
     static IsSlotTarget(t) {
         return IsObject(t.stat) && t.stat.en = "Slots"
     }
 
-    ; Leere Slots über alle Lesungen beurteilen. Die OCR übersieht Slots, erfindet aber
-    ; keine -> die höchste Zahl zählt. "Zu wenig" gilt nur, wenn zwei Lesungen sie bestätigen.
+    ; Leere Slots beurteilen. Am sichersten sind die im Bild gezählten Kästchen (§Kasten). Ohne sie
+    ; gilt: Die OCR übersieht Slots, erfindet aber keine -> die höchste Zahl aller Lesungen zählt.
+    ; "Zu wenig" gilt dann nur, wenn zwei Lesungen sie bestätigen oder drei weit unter dem Ziel liegen
+    ; (bei 65 echten 4-Slot-Würfen lag nie mehr als eine Lesung bei 2 oder weniger).
     static JudgeSlots(texts, t) {
-        top := -1, agree := 0
-        for text in texts
+        top := -1, agree := 0, box := -1, far := 0
+        for text in texts {
+            if RegExMatch(text, "§Kasten=(\d+)", &m)
+                box := Max(box, Integer(m[1]))
             if RegExMatch(text, "§Slots=(\d+)", &m) {
                 n := Integer(m[1])
+                far += n <= t.val - 2
                 if (n > top)
                     top := n, agree := 1
                 else if (n = top)
                     agree++
             }
+        }
+        Cmp(v) => (t.op = ">=") ? (v >= t.val) : (t.op = "<=") ? (v <= t.val) : (v = t.val)
+        if (box >= 1 && box >= top)
+            return {state: Cmp(box) ? "hit" : "miss", show: String(box)}
         if (top < 1)
-            return {state: "unsure", show: "unlesbar"}
-        ok := (t.op = ">=") ? (top >= t.val) : (t.op = "<=") ? (top <= t.val) : (top = t.val)
-        sure := agree >= 2 || (t.op = ">=" && ok)
+            return {state: "unsure", show: box = 0 ? "keine (das Item zeigt keine Slots)" : "unlesbar"}
+        ok := Cmp(top)
+        sure := agree >= 2 || (t.op = ">=" && (ok || far >= 3))
         return {state: !sure ? "unsure" : ok ? "hit" : "miss", show: String(top)}
     }
 

@@ -1,10 +1,8 @@
-## Neu in 1.6.0
+## Neu in 1.6.1
 
-**Rappelz Erweckung – Hintergrund-Modus (neu, bitte vorsichtig ausprobieren)**
+**Rappelz Erweckung – Slots werden jetzt im Bild gezählt**
 
-- Schalter „Im Hintergrund“ (Seite 10): rollt ohne deine Maus. Das Spiel darf verdeckt sein, aber nicht minimiert.
-- Punkte gelten im Fenster: Das Spielfenster darf verschoben werden. Verschiebst du das Enhance-Fenster im Spiel, bitte neu kalibrieren.
-- Vor dem ersten Klick muss der Tooltip lesbar sein. Der allererste Wurf ist ein Probe-Wurf und wird vorher abgefragt.
-- Ist deine Maus selbst im Spiel oder das Spiel minimiert, pausiert der Lauf und geht danach von selbst weiter.
-- Treffer, unklar oder Abbruch: Windows-Hinweis, Ton und Meldung ganz vorne.
-- Knopf „Hintergrund-Test“: prüft ohne Klick, ob es auf deinem PC geht.
+- Leere Slots werden direkt im Bild gezählt (die Kästchen unten im Tooltip) statt nur über die Texterkennung, unabhängig von der Sprache. Am echten deutschen Client noch ungetestet, Rückmeldung mit Screenshot vom Tooltip willkommen.
+- Behoben: „Slots unklar“, obwohl das Item eindeutig zu wenig Slots hat. Der Bot hielt dann unnötig an.
+- Behoben: Ein Wurf mit 4 Slots konnte als 3 gewertet und weitergerollt werden, wenn die Texterkennung bei jeder Lesung eine Zeile verschluckte.
+- Zeigt ein Item keine Slots, steht das jetzt nach Möglichkeit so da.
