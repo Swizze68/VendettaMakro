@@ -1,10 +1,10 @@
-## Neu in 1.4.3
+## Neu in 1.6.0
 
-**Rappelz Erweckung – alle Skills aller Klassen**
+**Rappelz Erweckung – Hintergrund-Modus (neu, bitte vorsichtig ausprobieren)**
 
-- 511 Skills für alle 15 Meisterklassen, sortiert nach Volk und Klasse (Stat-Menü → „Skills“), mit englischem und deutschem Namen. „Gloam Aura“ heißt jetzt richtig „Gloom Aura“, alte Ziele werden automatisch übernommen.
-- Mögliche Werte der Identifikation sind hinterlegt: „+10“ und „+11“ bei Critical Power sind jetzt eindeutig, verschluckte Kommas werden bei allen Stats erkannt. Dadurch hält der Bot seltener mit „unklar“ an.
-- Unerreichbare Ziele (z. B. Atk Spd über 10) werden vor dem Start gemeldet. Für andere Items abschaltbar: in der .ini unter [Ziele] `Grenzen=0`.
-- Neuer Knopf „Min/Max-Werte“ (Seite 10, auch mit F7): Liste zum Nachschlagen mit dem kleinsten und größten Wert jedes Stats.
-- Deutscher Client: offizielle Stat-Namen, Skill-Namen und Überschriften werden erkannt.
-- Anzeige: Hat die Texterkennung das Komma verschluckt, steht jetzt der gewertete Wert da („+9.4“ statt „+94?“).
+- Schalter „Im Hintergrund“ (Seite 10): rollt ohne deine Maus. Das Spiel darf verdeckt sein, aber nicht minimiert.
+- Punkte gelten im Fenster: Das Spielfenster darf verschoben werden. Verschiebst du das Enhance-Fenster im Spiel, bitte neu kalibrieren.
+- Vor dem ersten Klick muss der Tooltip lesbar sein. Der allererste Wurf ist ein Probe-Wurf und wird vorher abgefragt.
+- Ist deine Maus selbst im Spiel oder das Spiel minimiert, pausiert der Lauf und geht danach von selbst weiter.
+- Treffer, unklar oder Abbruch: Windows-Hinweis, Ton und Meldung ganz vorne.
+- Knopf „Hintergrund-Test“: prüft ohne Klick, ob es auf deinem PC geht.

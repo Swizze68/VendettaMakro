@@ -16,6 +16,7 @@ dann oben rechts den Knopf „Neues Update verfügbar“.
 |---|---|
 | `Vendetta.ahk` | Hauptprogramm |
 | `RappelzErweckung_Lib.ahk` | Logik der Rappelz Erweckung |
+| `RappelzHintergrund.ahk` | Hintergrund-Modus und Hintergrund-Test der Rappelz Erweckung |
 | `OCR.ahk` | Texterkennung von [Descolada/OCR](https://github.com/Descolada/OCR) (MIT, siehe `OCR_LICENSE.txt`) |
 | `RELEASE_NOTES.md` | Text, der beim nächsten Release erscheint |
 

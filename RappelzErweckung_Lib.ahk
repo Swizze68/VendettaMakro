@@ -47,6 +47,8 @@ class Erweckung {
     static OnDone    := ""
     static OnTest    := ""
     static OnBefore  := ""      ; vor Start/Test per Taste; false = abbrechen (z.B. Eingaben erst speichern)
+    static OnStart   := ""      ; übernimmt den Start (Hintergrund-Modus), wenn es true zurückgibt
+    static Dev       := ""      ; Ersatz für Maus und Bildschirm während eines Hintergrund-Laufs ("" = echte Maus)
     static StartDelay := 0
     static CalNote   := ""
     static HoverAt   := ""       ; Punkt, über dem der Tooltip erscheint (während eines Laufs)
@@ -316,7 +318,8 @@ AutoHoehe=800
         p := StrSplit(this.Ini("Punkte", name), ",")
         if (p.Length < 2)
             throw Error("Punkt '" name "' fehlt – bitte kalibrieren.")
-        return [Integer(p[1]), Integer(p[2])]
+        p := [Integer(p[1]), Integer(p[2])]
+        return IsObject(this.Dev) ? this.Dev.Point(p) : p
     }
 
     ; ------------------------------------------------------------------ Kalibrierung
@@ -411,6 +414,17 @@ AutoHoehe=800
         this.Status(this.CalNote msg pos "`nÜbernehmen = " this.Ini("Tasten", "Punkt", "F9") "  ·  Abbrechen = Not-Aus")
     }
 
+    ; merkt sich zum Punkt, wo das Spielfenster gerade liegt (der Hintergrund-Modus rechnet im Fenster)
+    static SaveCalWindow(p) {
+        try {
+            h := this.RootAt(p)
+            if (!h || this.IsOwnWindow(h))
+                return
+            WinGetClientPos(&x, &y, &w, &ht, "ahk_id " h)
+            IniWrite(x "," y "," w "," ht "," WinGetClass("ahk_id " h), this.IniPath, "Punkte", "Fenster")
+        }
+    }
+
     static CalTake() {
         if !this.CalActive
             return
@@ -425,6 +439,7 @@ AutoHoehe=800
                 this.IniPath, "Bereich", "Stats")
         } else {
             IniWrite(x "," y, this.IniPath, "Punkte", n)
+            this.SaveCalWindow([x, y])
         }
         SoundBeep(1500, 60)
         this.CalIdx++
@@ -1469,6 +1484,8 @@ AutoHoehe=800
     ; ------------------------------------------------------------------ Texterkennung
     ; Bildschirmbereich [x, y, w, h], in dem der Tooltip gesucht wird
     static CaptureRect() {
+        if IsObject(this.Dev)
+            return this.Dev.CaptureRect()
         if this.AutoArea() {
             ; Bereich rund um die Maus, auf den sichtbaren Bildschirm begrenzt
             CoordMode("Mouse", "Screen")
@@ -1487,6 +1504,8 @@ AutoHoehe=800
     }
 
     static OcrRect(r, scale, gray, inv) {
+        if IsObject(this.Dev)
+            return this.Dev.OcrRect(r, scale, gray, inv)
         opts := {scale: scale}
         if gray
             opts.grayscale := 1
@@ -1501,6 +1520,8 @@ AutoHoehe=800
     ; Wie OcrRect, aber Farben vorher aufgehellt: rote und lila Schrift auf dunklem
     ; Grund ist für die OCR sonst zu kontrastarm und ganze Zeilen fehlen.
     static OcrBright(r, scale, mode := 7) {
+        if IsObject(this.Dev)
+            return this.Dev.OcrBright(r, scale, mode)
         x := r[1], y := r[2], w := r[3], h := r[4]
         sdc := DllCall("GetDC", "ptr", 0, "ptr")
         mdc := DllCall("CreateCompatibleDC", "ptr", sdc, "ptr")
@@ -2171,7 +2192,10 @@ AutoHoehe=800
     ; Alle Bewegungen laufen hierüber. Die Maus des Nutzers wird nie gesperrt: geklickt wird fest
     ; auf Koordinaten, und war jemand an der Maus, wird das Item einfach neu angefahren.
     static Mv(x, y) {
-        MouseMove(x, y, 0)
+        if IsObject(this.Dev)
+            this.Dev.Mv(x, y)
+        else
+            MouseMove(x, y, 0)
     }
 
     static Tick() {
@@ -2183,6 +2207,10 @@ AutoHoehe=800
     }
 
     static MousePos(&x, &y) {
+        if IsObject(this.Dev) {
+            x := this.Dev.VX, y := this.Dev.VY
+            return
+        }
         CoordMode("Mouse", "Screen")
         MouseGetPos(&x, &y)
     }
@@ -2194,6 +2222,10 @@ AutoHoehe=800
     }
 
     static Button(p, btn, down) {
+        if IsObject(this.Dev) {
+            this.Dev.Button(p, btn, down)
+            return
+        }
         Click(p[1] " " p[2] " " btn " " (down ? "Down" : "Up"))
     }
 
@@ -2284,6 +2316,8 @@ AutoHoehe=800
     ; ein Klick in ein anderes Fenster ist die häufigste Art, sich zu "verklicken".
     ; Rückgabe "" = alles gut, sonst der Grund zum Anhalten.
     static WaitGame(points, timeout := 60000) {
+        if IsObject(this.Dev)
+            return this.Dev.Wait()
         t0 := this.Tick()
         loop {
             if this.StopReq
@@ -2337,6 +2371,8 @@ AutoHoehe=800
         static offs := [[0, 0], [0, -3], [-5, -2], [5, -2], [0, 3], [-3, -5]]
         CoordMode("Mouse", "Screen")
         o := offs[Mod(this.ClickOff + n, offs.Length) + 1]
+        if IsObject(this.Dev)
+            this.Dev.Attempt(n)
         for st in steps {
             if this.StopReq
                 return
@@ -2442,6 +2478,8 @@ AutoHoehe=800
                 return
             }
         }
+        if (this.OnStart && this.OnStart.Call(delayMs))
+            return
         this.Running := true
         this.StopReq := false
         this.StartDelay := delayMs
@@ -2466,7 +2504,7 @@ AutoHoehe=800
             maxTries := Integer(this.Ini("Allgemein", "MaxVersuche", "100"))
             waitRead := Integer(this.Ini("Allgemein", "WartenVorLesen", "600"))
             maxMiss  := Integer(this.Ini("Allgemein", "MaxUnlesbar", "8"))
-            waitChg  := this.Ini("Allgemein", "AufAenderungWarten", "1") = "1"
+            waitChg  := this.Ini("Allgemein", "AufAenderungWarten", "1") = "1" || IsObject(this.Dev)
             maxWait  := Integer(this.Ini("Allgemein", "MaxWartezeit", "4000"))
             maxSame  := Integer(this.Ini("Allgemein", "MaxUnveraendert", "8"))
             same := 0
@@ -2479,7 +2517,7 @@ AutoHoehe=800
             points := this.UsedPoints(steps)
             DirCreate(this.LogDir)
             logFile := this.LogDir "\run_" FormatTime(, "yyyyMMdd_HHmmss") ".txt"
-            FileAppend("# " this.ArtName(this.Art()) "`n", logFile, "UTF-8")
+            FileAppend("# " this.ArtName(this.Art()) "`n" (IsObject(this.Dev) ? "# " this.Dev.Info() "`n" : ""), logFile, "UTF-8")
             result := "Maximale Versuche (" maxTries ") erreicht."
 
             ; Startverzögerung (in 100-ms-Schritten, damit Stopp sofort greift)
@@ -2497,6 +2535,8 @@ AutoHoehe=800
                     this.Pause(300)
                 }
                 try prevTexts := [this.ReadStats()]
+                if (IsObject(this.Dev) && this.Dev.FirstTexts.Length)
+                    prevTexts := this.Dev.FirstTexts
             }
 
             loop {
@@ -2533,7 +2573,10 @@ AutoHoehe=800
                     FileAppend("[" no "] NICHT LESBAR nach " r.hovers " Anfahrten  -> angehalten`n", logFile, "UTF-8")
                     if this.StopReq
                         result := "Gestoppt bei Versuch " no " (Werte nicht gelesen)."
-                    else {
+                    else if (IsObject(this.Dev) && !this.Dev.Alive()) {
+                        warn := true
+                        result := "Das Spielfenster wurde geschlossen.`nAngehalten bei Versuch " no " – bitte das Item selbst ansehen."
+                    } else {
                         warn := true
                         result := "Erweckungs-Stats nicht lesbar – angehalten, damit nichts verloren geht.`n"
                             . "Bitte das Item selbst ansehen.`n"
@@ -2563,12 +2606,16 @@ AutoHoehe=800
                     warn := true
                     result := "Werte haben sich " same "x hintereinander nicht verändert – Abbruch.`n"
                         . "(Steine leer? Erweckungsfenster zu? Button-Punkt richtig?)"
+                    if IsObject(this.Dev)
+                        result .= this.Dev.FailHint()
                     break
                 }
                 ; hat es erst versetzt geklappt, dort weitermachen
                 this.ClickOff += same, this.HoverOff += r.hovers, same := 0
 
                 texts := this.ReadMore(text, targets)
+                if IsObject(this.Dev)
+                    this.Dev.Worked(texts, prevTexts)
                 prevTexts := texts
                 e := this.Evaluate(texts, targets)
                 entry := "[" no "] " e.summary (e.ok ? "  -> TREFFER" : e.unsure ? "  -> UNKLAR, angehalten" : "  -> weiter")
@@ -2592,6 +2639,10 @@ AutoHoehe=800
             }
         } catch as err {
             result := "Fehler: " err.Message
+        }
+        if IsObject(this.Dev) {
+            try this.Dev.End()
+            this.Dev := ""
         }
         this.Running := false
         this.HoverAt := ""

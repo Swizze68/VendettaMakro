@@ -16,14 +16,15 @@
 #SingleInstance Force
 #Include *i OCR.ahk                  ; Windows-Texterkennung (github.com/Descolada/OCR) – fuer die Erweckung
 #Include RappelzErweckung_Lib.ahk    ; Rappelz Erweckung (Klasse "Erweckung")
+#Include RappelzHintergrund.ahk      ; Hintergrund-Modus (Klasse "ErwHg") und -Test (Klasse "ErwBg")
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 1.4.3
+;@Ahk2Exe-SetVersion 1.6.0
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "1.4.3"
+APPVERSION := "1.6.0"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -1417,9 +1418,12 @@ Lbl(10, 1102, 348, 30, "ms", CMUTED, 28)
 Frame(10, 588, 404, 560, 268, "STEUERUNG")
 Btn(10, 604, 440, 260, 34, "⌖  Kalibrieren", ErwAction.Bind("cal"))
 Btn(10, 872, 440, 260, 34, "✓  Punkt übernehmen", (*) => Erweckung.CalTake())
-Btn(10, 604, 482, 260, 34, "🔍  Test (Stats lesen)", ErwAction.Bind("test"))
-Btn(10, 872, 482, 260, 34, "📂  Log-Ordner", (*) => Erweckung.OpenLogs())
-btnErwRun := Btn(10, 604, 524, 528, 40, "▶  ERWECKUNG STARTEN", ErwAction.Bind("run"), CACC)
+Btn(10, 604, 482, 170, 34, "🔍  Test (Stats lesen)", ErwAction.Bind("test"))
+Btn(10, 783, 482, 170, 34, "◐  Hintergrund-Test", ErwBgTest)
+Btn(10, 962, 482, 170, 34, "📂  Log-Ordner", (*) => Erweckung.OpenLogs())
+btnErwRun := Btn(10, 604, 524, 349, 40, "▶  ERWECKUNG STARTEN", ErwAction.Bind("run"), CACC)
+Toggle(10, "erwbg", "Im Hintergrund", 962, 524, 170, 40)
+tg["erwbg"].OnEvent("Click", ErwBgClick)
 btnErwRun.SetFont("s11 bold")
 lbErwKeys := Lbl(10, 604, 572, 528, "", CMUTED, 22)
 lbErwStatus := Reg(10, g.Add("Text", Format("x604 y598 w528 h66 c{} Background{}", CTXT, CBG), "Bereit"))
@@ -5940,6 +5944,7 @@ ErwInit() {
     Erweckung.OnStatus := ErwStatus
     Erweckung.OnDone := ErwDone
     Erweckung.OnBefore := ErwFlush
+    Erweckung.OnStart := (d) => ErwHg.Start(d)
     ; frühere Version wertete beide Abschnitte zusammen aus -> auf Identifikation festlegen
     if Erweckung.Sects().Length != 1
         Erweckung.SetArt("Identification")
@@ -5994,6 +5999,7 @@ ErwLoadUI(*) {
     edErwMax.Value := Erweckung.Ini("Allgemein", "MaxVersuche", "100")
     edErwWait.Value := Erweckung.Ini("Allgemein", "WartenVorLesen", "600")
     SetToggle("erwinf", Erweckung.Unlimited())
+    SetToggle("erwbg", ErwHg.On())
     ErwShowInf()
     SetTimer(ErwAutoSave, 0)
     erwSaved := ErwSnap()
@@ -6009,6 +6015,12 @@ ErwIsDirty() {
 }
 
 ; Unbegrenzt an/aus: gilt sofort, auch während eines Laufs
+ErwBgClick(*) {
+    IniWrite(sel["erwbg"] ? 1 : 0, Erweckung.IniPath, "Hintergrund", "Ein")
+    SetInfo(sel["erwbg"] ? "Im Hintergrund: rollt ohne deine Maus. Das Spiel darf verdeckt sein, aber nicht minimiert."
+        : "Hintergrund aus: gerollt wird wieder mit der echten Maus")
+}
+
 ErwInfClick(*) {
     ErwShowInf()
     IniWrite(sel["erwinf"] ? 1 : 0, Erweckung.IniPath, "Allgemein", "Unbegrenzt")
@@ -6118,6 +6130,28 @@ ErwAction(what, *) {
         Erweckung.Start(3000)       ; 3 s Zeit, um ins Spiel zu wechseln
 }
 
+; Hintergrund-Test (RappelzHintergrund.ahk): prüft nur, klickt nie
+ErwBgTest(*) {
+    if Erweckung.Running || Erweckung.CalActive {
+        SetInfo("Erst die Erweckung bzw. Kalibrierung beenden.")
+        return
+    }
+    if !ErwSave(true)
+        return
+    ErwRangesHide()
+    q := "Der Test prüft, ob das Erwecken im Hintergrund möglich wäre. Er klickt nie auf Enhance und verbraucht keine Steine.`n`n"
+        . "Vorher bitte:`n"
+        . "•  Spiel sichtbar lassen (nicht minimieren), Enhance-Fenster öffnen, Item einlegen`n"
+        . "•  Maus vom Spiel wegnehmen und 1 bis 2 Minuten nichts anfassen`n`n"
+        . "Was passiert:`n"
+        . "1.  Vendetta legt kurz ein Fenster über das Spiel und versucht, es trotzdem zu lesen`n"
+        . "2.  Vendetta versucht, den Tooltip ohne deine Maus zu öffnen`n"
+        . "3.  Gegenprobe: Die Maus fährt einmal selbst aufs Item und wieder zurück`n`n"
+        . "Protokoll und einige Bilder vom Bereich um das Item landen nur im Log-Ordner auf deinem PC.`n`nJetzt starten?"
+    if MsgBox(q, "Rappelz Erweckung – Hintergrund-Test", "OKCancel Iconi") = "OK"
+        SetTimer(() => ErwBg.Run(), -300)
+}
+
 ; Vorlage: Fenster ist offen, Item + Steine liegen drin -> nur noch "Erwecken" klicken
 ErwTemplate(*) {
     edErwSteps.Value := "click enhance_button`r`nwait 1200`r`nhover target_item`r`nwait 400`r`n"
@@ -6127,7 +6161,8 @@ ErwTemplate(*) {
 }
 
 ErwStatus(msg) {
-    Erweckung.ShowTip(msg)          ; Hinweis auch im Spiel sichtbar
+    ; Hinweis auch im Spiel sichtbar; im Hintergrund nur, wenn der Nutzer etwas tun soll (⏸)
+    Erweckung.ShowTip(IsObject(Erweckung.Dev) && SubStr(msg, 1, 1) != "⏸" ? "" : msg)
     if (msg != "") {
         SetTxt(lbErwStatus, msg)
         SetInfo("Erweckung: " StrReplace(msg, "`n", "  ·  "))
@@ -6135,11 +6170,25 @@ ErwStatus(msg) {
     SetTxt(btnErwRun, Erweckung.Running ? "■  ERWECKUNG STOPPEN" : "▶  ERWECKUNG STARTEN")
 }
 
+ErwBeep(found) {
+    loop found ? 4 : 2 {
+        SoundBeep(found ? 1200 : 500, 200)
+        Sleep(120)
+    }
+}
+
 ErwDone(found, msg) {
     Erweckung.ShowTip("")
     SetTxt(lbErwStatus, msg)
     SetTxt(btnErwRun, "▶  ERWECKUNG STARTEN")
     SetInfo(found ? "Erweckung: ZIELWERTE ERREICHT!" : "Erweckung beendet")
+    if ErwHg.TakeLast() {
+        ; Hintergrund-Lauf: der Nutzer schaut gerade woanders hin -> Windows-Hinweis, Ton und Meldung ganz vorne
+        try TrayTip(SubStr(StrReplace(msg, "`n`n", "`n"), 1, 220), found ? "Erweckung: TREFFER!" : "Erweckung beendet", found ? 1 : 2)
+        SetTimer(ErwBeep.Bind(found), -10)
+        MsgBox(msg, "Rappelz Erweckung (Hintergrund)", 0x40000 | (found ? 0x40 : 0x30))
+        return
+    }
     MsgBox(msg, "Rappelz Erweckung", found ? "Iconi" : "")
 }
 
