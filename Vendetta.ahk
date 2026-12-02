@@ -20,11 +20,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 2.3.0
+;@Ahk2Exe-SetVersion 2.3.1
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "2.3.0"
+APPVERSION := "2.3.1"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -3095,6 +3095,8 @@ ArmStop() {
 
 ExitHandler(*) {
     DllCall("winmm\timeEndPeriod", "UInt", 1)
+    if !IsSet(slots)          ; beendet vor dem Aufbau (z. B. Neustart als Administrator): nichts aufzuräumen
+        return
     for sl in slots
         try {
             ReleaseAll(sl)                                   ; nichts im Spiel gedrückt zurücklassen
@@ -9659,7 +9661,7 @@ ErrLog(e, where := "") {
             . "  Lief:    " ErrRunning() "`n"
             . "  Fehler:  " ErrMsg(e) (isErr && e.Extra != "" ? "   [" e.Extra "]" : "") "`n"
         if isErr {
-            txt .= "  Stelle:  " e.What ", Zeile " e.Line "`n"
+            txt .= "  Stelle:  " (e.What != "" ? e.What ", " : "") "Zeile " e.Line "`n"
             stack := StrReplace(StrReplace(e.Stack, A_ScriptDir "\", ""), "`r", "")
             for l in StrSplit(Trim(stack, "`n"), "`n")
                 if A_Index <= 12

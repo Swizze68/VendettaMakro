@@ -1,3 +1,7 @@
+## Neu in 2.3.1
+
+- Beim Start ohne Administratorrechte startet sich Vendetta selbst neu. Dabei landete jedes Mal ein unnötiger Eintrag („slots“) im Fehlerprotokoll. Behoben.
+
 ## Neu in 2.3.0
 
 **Fehlerprotokoll**
