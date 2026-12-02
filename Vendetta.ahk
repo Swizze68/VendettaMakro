@@ -20,11 +20,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 2.3.1
+;@Ahk2Exe-SetVersion 2.4.0
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "2.3.1"
+APPVERSION := "2.4.0"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -2489,6 +2489,9 @@ try WriteB64File(faceB64b, facePaths[2])
 try WriteB64File(faceB64c, facePaths[3])
 try WriteB64File(faceB64d, facePaths[4])
 try WriteB64File(faceB64e, facePaths[5])
+; Erweckung: roter Schein (5 bis 8) und links türkis/rechts rot (9 bis 12), entstehen beim ersten Gebrauch (MiniTint)
+loop 8
+    facePaths.Push(A_Temp "\Vendetta_mini_t1_" (A_Index + 4) ".png")
 mini := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x80000", "VendettaMini")   ; WS_EX_LAYERED: weiche Transparenz
 mini.MarginX := 0
 mini.MarginY := 0
@@ -3004,12 +3007,13 @@ UpdateInfo() {
     SetTxt(btnClk, clicking ? "■  Clicker stoppen" : "▶  Clicker starten")
     if mRows.Length
         MultiUpdate()
-    ; Mini-Icon: weiss = aus, tuerkiser Schein = laeuft, blaues Auge = Instanz 2, gelbes Auge = Instanz 3
-    mst := 0
-    if anyRun || clicking || recording {
+    ; Mini-Icon: weiss = aus, tuerkiser Schein = Makro/Clicker/Aufnahme laeuft, roter Schein = Erweckung laeuft,
+    ; links tuerkis/rechts rot = beides; blaues Auge = Instanz 2, gelbes Auge = Instanz 3
+    mst := 0, mac := anyRun || clicking || recording, erw := Erweckung.Running
+    if mac || erw {
         blueOn := (slots.Length >= 2 && slots[2].running) || (clicking && curSlot = 2)
         yellowOn := (slots.Length >= 3 && slots[3].running) || (clicking && curSlot = 3)
-        mst := 1 + (blueOn ? 1 : 0) + (yellowOn ? 2 : 0)
+        mst := (mac && erw ? 9 : erw ? 5 : 1) + (blueOn ? 1 : 0) + (yellowOn ? 2 : 0)
     }
     if IsObject(mini) && mst != miniSt {
         miniSt := mst
@@ -6759,14 +6763,18 @@ MiniDraw(st) {
     static tok := 0
     if !IsObject(mini) || !DllCall("IsWindowVisible", "Ptr", mini.Hwnd)
         return
-    path := facePaths[st + 1]
-    if !FileExist(path)
-        return
     if !tok {
         si := Buffer(24, 0)
         NumPut("UInt", 1, si)
         DllCall("gdiplus\GdiplusStartup", "UPtr*", &tok, "Ptr", si, "Ptr", 0)
     }
+    path := facePaths[st + 1]
+    if st >= 5 && !FileExist(path)          ; Erweckung: Bild beim ersten Mal aus dem türkisen erzeugen
+        try MiniTint(facePaths[Mod(st - 5, 4) + 2], facePaths[1], path, st >= 9 ? 2 : 1)
+    if !FileExist(path)                     ; klappt das nicht: türkis wie beim Makro
+        path := facePaths[st >= 5 ? Mod(st - 5, 4) + 2 : st + 1]
+    if !FileExist(path)
+        return
     pBmp := 0
     DllCall("gdiplus\GdipCreateBitmapFromFile", "WStr", path, "Ptr*", &pBmp)
     if !pBmp
@@ -7344,8 +7352,11 @@ ErwAction(what, *) {
         Erweckung.StartCalibration()
     else if (what = "test")
         Erweckung.Test()
-    else if (what = "run")
+    else if (what = "run") {
         Erweckung.Start(3000)       ; 3 s Zeit, um ins Spiel zu wechseln
+        if Erweckung.Running        ; wie beim Makro: Fenster weg, nur die Maske bleibt (mit rotem Schein)
+            ToMini()
+    }
 }
 
 ; Hintergrund-Test (RappelzHintergrund.ahk): prüft nur, klickt nie
@@ -9057,7 +9068,7 @@ UiTips() {
     Tip(edFirstDelay, "Wartezeit nach dem START-Knopf, damit du ins Spiel wechseln kannst.")
     Tip(edStopMin, "Stoppt nach so vielen Minuten von selbst. Leer = nie.")
     Tip(edStartAt, "Uhrzeit, zu der der START-Knopf loslegt, z. B. 21:30. Leer = sofort.")
-    Tip(tg["minimize"], "Beim Start verschwindet das Fenster und nur die kleine Maske bleibt.")
+    Tip(tg["minimize"], "Beim Start verschwindet das Fenster und nur die kleine Maske bleibt: türkis beim Makro, rot bei der Erweckung.")
     Tip(tg["apause"], "Pausiert, während du im Spiel tippst, damit nichts im Chat landet.")
     Tip(edPauseMs, "So lange nach deiner letzten Taste geht es weiter, in Millisekunden.")
     Tip(edExc, "Tasten, die nicht als Tippen zählen, mit Leerzeichen getrennt, z. B. w a s d.")
@@ -9704,4 +9715,53 @@ ErrOpen(*) {
         return
     }
     try Run('notepad.exe "' ErrFile() '"')
+}
+
+; Schein des Mini-Icons umfärben (die Bilder entstehen beim ersten Gebrauch und bleiben in %TEMP%):
+; mode 1 = roter Schein (Erweckung läuft), 2 = links türkis, rechts rot (Erweckung und Makro/Clicker laufen).
+; Umgefärbt wird nur außerhalb der Maske (Bild 0 = Maske ohne Schein), Augen und Maske bleiben, wie sie sind.
+MiniTint(src, mask, dst, mode) {
+    static png := ""
+    if !IsObject(png)
+        png := Buffer(16), DllCall("ole32\CLSIDFromString", "Str", "{557CF406-1A04-11D3-9A73-0000F81EF32E}", "Ptr", png)
+    pS := 0, pM := 0, ok := false
+    DllCall("gdiplus\GdipCreateBitmapFromFile", "WStr", src, "Ptr*", &pS)
+    DllCall("gdiplus\GdipCreateBitmapFromFile", "WStr", mask, "Ptr*", &pM)
+    if pS && pM {
+        w := 0, h := 0, mw := 0, mh := 0
+        DllCall("gdiplus\GdipGetImageWidth", "Ptr", pS, "UInt*", &w), DllCall("gdiplus\GdipGetImageHeight", "Ptr", pS, "UInt*", &h)
+        DllCall("gdiplus\GdipGetImageWidth", "Ptr", pM, "UInt*", &mw), DllCall("gdiplus\GdipGetImageHeight", "Ptr", pM, "UInt*", &mh)
+        if w && h && w = mw && h = mh {
+            rc := Buffer(16, 0), NumPut("Int", 0, "Int", 0, "Int", w, "Int", h, rc)
+            dS := Buffer(16 + 2 * A_PtrSize, 0), dM := Buffer(16 + 2 * A_PtrSize, 0)
+            DllCall("gdiplus\GdipBitmapLockBits", "Ptr", pS, "Ptr", rc, "UInt", 3, "Int", 0x26200A, "Ptr", dS)
+            DllCall("gdiplus\GdipBitmapLockBits", "Ptr", pM, "Ptr", rc, "UInt", 1, "Int", 0x26200A, "Ptr", dM)
+            sS := NumGet(dS, 8, "Int"), pxS := NumGet(dS, 16, "Ptr"), sM := NumGet(dM, 8, "Int"), pxM := NumGet(dM, 16, "Ptr")
+            loop h {
+                y := A_Index - 1
+                loop w {
+                    x := A_Index - 1, o := y * sS + x * 4, c := NumGet(pxS, o, "UInt")
+                    if !(c >> 24)
+                        continue
+                    f := 1 - NumGet(pxM, y * sM + x * 4 + 3, "UChar") / 255          ; 1 = reiner Schein, 0 = Maske
+                    if mode = 2
+                        f *= Min(1, Max(0, (x - w * 0.38) / (w * 0.24)))            ; links türkis, weicher Übergang, rechts rot
+                    if f <= 0.01
+                        continue
+                    r := c >> 16 & 255, gn := c >> 8 & 255, b := c & 255
+                    hi := Max(r, gn, b), lo := Min(r, gn, b)                         ; Helligkeit bleibt, Türkis wird Rot (Grau bleibt Grau)
+                    nr := Round(r + (hi - r) * f), ng := Round(gn + (lo - gn) * f), nb := Round(b + (Min(255, lo * 1.1) - b) * f)
+                    NumPut("UInt", (c & 0xFF000000) | (nr << 16) | (ng << 8) | nb, pxS, o)
+                }
+            }
+            DllCall("gdiplus\GdipBitmapUnlockBits", "Ptr", pM, "Ptr", dM)
+            DllCall("gdiplus\GdipBitmapUnlockBits", "Ptr", pS, "Ptr", dS)
+            ok := !DllCall("gdiplus\GdipSaveImageToFile", "Ptr", pS, "WStr", dst, "Ptr", png, "Ptr", 0)
+        }
+    }
+    if pS
+        DllCall("gdiplus\GdipDisposeImage", "Ptr", pS)
+    if pM
+        DllCall("gdiplus\GdipDisposeImage", "Ptr", pM)
+    return ok
 }

@@ -1,3 +1,8 @@
+## Neu in 2.4.0
+
+- Mini-Icon jetzt auch bei der Rappelz Erweckung: Beim Start verschwindet das Fenster und nur die Maske bleibt, wie beim Makro (Einstellung „Beim Start zum Icon verkleinern“).
+- Läuft die Erweckung, leuchtet die Maske rot statt türkis. Laufen Makro oder Clicker gleichzeitig, ist der Schein links türkis und rechts rot. Die Augen für Instanz 2 und 3 bleiben wie gewohnt.
+
 ## Neu in 2.3.1
 
 - Beim Start ohne Administratorrechte startet sich Vendetta selbst neu. Dabei landete jedes Mal ein unnötiger Eintrag („slots“) im Fehlerprotokoll. Behoben.
