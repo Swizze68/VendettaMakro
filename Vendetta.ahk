@@ -20,11 +20,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 1.6.3
+;@Ahk2Exe-SetVersion 2.0.0
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "1.6.3"
+APPVERSION := "2.0.0"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -66,6 +66,8 @@ CSWON := "0E5563"
 CRUNBG := "3A1E2A"
 CKEYTXT := "A9B6C8"
 CMUTED := "8D9AAD"
+CSIDE := "0A0E15"          ; Seitenleiste
+CSIDEON := "14303A"
 
 ; ============================================================================
 ; Zustand
@@ -85,9 +87,12 @@ class Slot {
         this.running := false
         this.held := Map()
         this.heldM := Map()
-        this.bgX := 0
-        this.bgY := 0
-        this.bgHas := false
+        this.bg := false            ; läuft gerade im Hintergrund
+        this.sig := ""              ; gemerktes Spielfenster: Programm|Klasse|Titel
+        this.hold := ""             ; beim Pausieren losgelassene Tasten
+        this.note := ""             ; warum gerade gewartet wird
+        this.tRebind := 0
+        this.others := ""           ; Fenster, die beim Verlust des Spielfensters schon offen waren
         this.curStep := 0
         this.curDelay := 0
         this.tasks := 0
@@ -128,6 +133,9 @@ mouseNames := Map("LButton", "Left", "RButton", "Right", "MButton", "Middle")
 sel := Map()
 groups := Map()
 tg := Map()
+hotMap := Map()           ; Knöpfe, die unter der Maus aufleuchten
+tips := Map()             ; Hinweistexte
+hotNow := 0
 pages := [[], [], [], [], [], [], [], [], []]
 navBtns := []
 typeT := 0
@@ -149,7 +157,11 @@ listOff := 0
 MAXROWS := 14
 BASEROWS := 8
 visRows := 8
-WINH := 756
+WINH := 716
+SBW := 156                 ; Breite der Seitenleiste
+HDY := 40                  ; um so viel rückt der Inhalt nach oben (die alte Kopfzeile ist weg)
+ovSync := false
+erwBest := ""              ; bester Wurf des Laufs: {no, score, text, last}
 curProfile := ""
 profNames := []
 layoutReady := false
@@ -166,7 +178,13 @@ updWhy := ""
 updManual := false
 updT0 := 0
 markers := []
+owRows := []                 ; Zeilen der Liste „Offene Fenster“
+owTitles := Map()            ; von uns geänderte Titel: Fenster -> {name, orig, pid}
+owHidden := Map()            ; von uns versteckte Fenster
+owCtrls := ""
+bgWhy := ""                 ; warum der letzte Start im Hintergrund nicht ging
 ptShowOn := false
+fixOrg := ""                ; feste Position: "x,y|Lage des Fensters"
 pointPick := 0
 mini := ""
 miniX := ""
@@ -191,7 +209,7 @@ types := ["Taste", "Linksklick", "Rechtsklick", "Mittelklick", "Mausbewegung", "
 ; ============================================================================
 try DllCall(DllCall("GetProcAddress", "Ptr", DllCall("LoadLibrary", "Str", "uxtheme", "Ptr"), "Ptr", 135, "Ptr"), "Int", 2)   ; dunkle Menues
 try DllCall(DllCall("GetProcAddress", "Ptr", DllCall("LoadLibrary", "Str", "uxtheme", "Ptr"), "Ptr", 136, "Ptr"))
-g := Gui("+0x2000000 +Resize -MaximizeBox +MinSize1160x756 +MaxSize1160x1020", "Vendetta")   ; WS_CLIPCHILDREN: weniger Flackern
+g := Gui("+0x2000000 +Resize -MaximizeBox +MinSize1316x716 +MaxSize1316x980", "Vendetta")   ; WS_CLIPCHILDREN: weniger Flackern
 g.BackColor := CBG
 g.SetFont("s10 c" CTXT, "Segoe UI")
 g.MarginX := 0
@@ -747,33 +765,47 @@ R8Z/Jw7+TwCiMg7c/47/Dh7/D7w4A9DuOi80AAAAAElFTkSuQmCC
 )"
 centerPath := A_Temp "\Vendetta_center_c.png"
 try WriteB64File(centerB64, centerPath)
+; --- Seitenleiste ---
+Side(c) {
+    c.side := true              ; rückt beim Einrücken des Inhalts nicht mit
+    return c
+}
+Side(g.Add("Text", Format("x0 y0 w{} h1100 Background{}", SBW, CSIDE)))
 if FileExist(headPath)
-    try g.Add("Picture", "x14 y2 w30 h40", headPath)
-Lbl(0, 52, 4, 122, "VENDETTA", CACC, 36).SetFont("s17 bold")
+    try Side(g.Add("Picture", Format("x12 y12 w30 h40 Background{}", CSIDE), headPath))
+Side(Lbl(0, 48, 12, 104, "VENDETTA", CACC, 26, CSIDE)).SetFont("s14 bold")
 ; Versionsnummer (anklicken = jetzt nach Updates suchen)
-lbVersion := Btn(0, 178, 16, 70, 20, "v" APPVERSION, (*) => CheckUpdate(true), CBG, CMUTED)
+lbVersion := Side(Btn(0, 48, 36, 70, 18, "v" APPVERSION, (*) => CheckUpdate(true), CSIDE, CMUTED))
 lbVersion.SetFont("s8")
 lbVersion.Opt("+Left")
-; erscheint nur, wenn auf GitHub eine neuere Version liegt
-btnUpdate := Btn(0, 880, 8, 268, 30, "", DoUpdate, CSEL, "FFFFFF")
-btnUpdate.SetFont("s9 bold")
-btnUpdate.Visible := false
-
-; --- Tabs ---
-tabDefs := [["⌂  START", 9], ["TASTEN && KLICKS", 5], ["MAKRO && CLICKER", 2], ["INSTANZEN", 8], ["EINSTELLUNGEN", 4]]
+tabDefs := [["Übersicht", 9, 0xE80F], ["Tasten", 5, 0xE765], ["Makro", 2, 0xE768], ["Clicker", 3, 0xE962], ["Erweckung", 10, 0xE734], ["Instanzen", 8, 0xE80A], ["Einstellungen", 4, 0xE713]]
 for i, td in tabDefs {
-    t := Btn(0, 12 + (i - 1) * 156, 52, 152, 32, td[1], ShowPage.Bind(td[2]), CBG, CMUTED)
-    t.SetFont("s9 bold")
+    y := 74 + (i - 1) * 42
+    t := Side(Btn(0, 4, y, SBW - 4, 38, "             " td[1], ShowPage.Bind(td[2]), CSIDE, CKEYTXT))
+    t.Opt("+Left")
     t.pg := td[2]
-    t.line := g.Add("Text", Format("x{} y84 w152 h3 Background{}", 12 + (i - 1) * 156, CBG))
+    t.ic := Side(Btn(0, 18, y, 24, 38, Chr(td[3]), ShowPage.Bind(td[2]), CSIDE, CKEYTXT))
+    t.ic.SetFont("s11", "Segoe MDL2 Assets")
+    Link(t, t.ic)
+    t.line := Side(g.Add("Text", Format("x0 y{} w4 h38 Background{}", y, CSIDE)))
     navBtns.Push(t)
 }
-sepTop := g.Add("Text", Format("x0 y87 w1160 h1 Background{}", CPANEL2))   ; auf der Startseite hoeher (keine Reiter)
-lbEditing := Btn(0, 880, 54, 268, 30, "", InstMenu, CFIELD, CTXT)
+; --- Titelzeile ---
+lbTitle := Lbl(0, 14, 52, 480, "", "FFFFFF", 34)
+lbTitle.SetFont("s15 bold")
+; erscheint nur, wenn auf GitHub eine neuere Version liegt
+btnUpdate := Btn(0, 510, 54, 272, 30, "", DoUpdate, CSEL, "FFFFFF")
+btnUpdate.SetFont("s9 bold")
+btnUpdate.Visible := false
+sepTop := g.Add("Text", Format("x0 y87 w1160 h1 Background{}", CPANEL2))
+lbEditing := Btn(0, 796, 54, 166, 30, "", InstMenu, CFIELD, CTXT)
 lbEditing.Opt("+Left")
+btnBg := Btn(0, 966, 54, 108, 30, "☐ Hintergrund", BgToggle, CPANEL2)
+btnBgWin := Btn(0, 1078, 54, 70, 30, "Fenster ▾", BgWinMenu, CFIELD)
+btnBg.SetFont("s9"), btnBgWin.SetFont("s9")
 
 ; ============================================================================
-; Seite 2: MAKRO & CLICKER (links Makro, rechts Auto-Clicker) - in Karten gegliedert
+; Seite 2: MAKRO - in Karten gegliedert
 ; ============================================================================
 stepType := "Taste"
 Card(page, x, y, w, h, title) {
@@ -783,24 +815,26 @@ Card(page, x, y, w, h, title) {
 }
 
 ; --- links: Makro ---
-Frame(2, 12, 96, 654, 410)
+Frame(2, 12, 96, 1136, 410)
 Lbl(2, 26, 104, 66, "MAKRO", "FFFFFF", 26).SetFont("s10 bold")
-lbRec := Lbl(2, 96, 102, 556, "", CMUTED, 28, CPANEL2)
+lbRec := Lbl(2, 96, 102, 1040, "", CMUTED, 28, CPANEL2)
 lbRec.SetFont("s9 bold")
-lv := g.Add("ListView", Format("x24 y138 w412 h324 -Multi -E0x200 Background{} c{}", CROW, CTXT),
+g.SetFont("s9 c" CTXT)
+for hd in [["  #", 24, 44], ["  Aktion", 68, 200], ["  Detail", 268, 400], ["  Halten (ms)", 668, 120], ["  Warten (ms)", 788, 120]]
+    Lbl(2, hd[2], 138, hd[3], hd[1], CMUTED, 24, CFIELD)
+g.SetFont("s10 c" CTXT)
+lv := g.Add("ListView", Format("x24 y162 w884 h300 -Multi -Hdr -E0x200 Background{} c{}", CROW, CTXT),
             ["#", "Aktion", "Detail", "Halten", "Warten"])
-lv.ModifyCol(1, 34), lv.ModifyCol(2, 104), lv.ModifyCol(3, 136), lv.ModifyCol(4, 62), lv.ModifyCol(5, 66)
+lv.ModifyCol(1, 44), lv.ModifyCol(2, 200), lv.ModifyCol(3, 400), lv.ModifyCol(4, 120), lv.ModifyCol(5, 100)
 lv.OnEvent("ItemSelect", OnSelect)
+lv.OnNotify(-12, LvDraw)
 DarkCtl(lv, "DarkMode_Explorer")
-try {
-    hdr := SendMessage(0x101F, 0, 0, lv.Hwnd)
-    DllCall("uxtheme\SetWindowTheme", "Ptr", hdr, "Str", "DarkMode_ItemsView", "Ptr", 0)
-}
 Reg(2, lv)
 Btn(2, 24, 470, 70, 28, "▲ Hoch", (*) => MoveStep(-1))
 Btn(2, 98, 470, 82, 28, "▼ Runter", (*) => MoveStep(1))
-Btn(2, 326, 470, 110, 28, "Alles löschen", ClearAll, , CREDTXT)
+Btn(2, 798, 470, 110, 28, "Alles löschen", ClearAll, , CREDTXT)
 
+n0 := pages[2].Length
 Card(2, 446, 138, 208, 128, "AUFNAHME  ·  ABSPIELEN")
 btnRec := Btn(2, 454, 160, 192, 30, "●  Aufnahme  (F3)", ToggleRec, CPANEL2)
 btnRec.SetFont("s10 bold")
@@ -814,7 +848,7 @@ Card(2, 446, 274, 208, 224, "SCHRITT BEARBEITEN")
 Lbl(2, 454, 296, 50, "Aktion", CMUTED, 26, CROW)
 stepTypeBtn := Btn(2, 506, 296, 140, 26, "  Taste", StepTypeMenu, CFIELD)
 stepTypeBtn.Opt("+Left")
-Btn(2, 628, 296, 18, 26, "▾", StepTypeMenu, CFIELD, CMUTED)
+Link(stepTypeBtn, Btn(2, 628, 296, 18, 26, "▾", StepTypeMenu, CFIELD, CMUTED))
 Lbl(2, 454, 328, 50, "Detail", CMUTED, 26, CROW)
 edDetail := Edt(2, 506, 330, 84, "", false, false)
 Btn(2, 594, 328, 52, 26, "Taste", PickStepKey)
@@ -826,56 +860,79 @@ Btn(2, 454, 396, 94, 28, "＋ Neu", AddStep)
 Btn(2, 552, 396, 94, 28, "✓ Ändern", UpdateStep)
 Btn(2, 454, 430, 192, 28, "Schritt löschen", DeleteStep, , CREDTXT)
 Toggle(2, "recmove", "Mausbewegung aufnehmen", 454, 464, 192, 26)
+for i, c in pages[2]
+    if i > n0 {
+        c.GetPos(&cx)
+        c.Move(cx + 484)
+    }
 
-; --- rechts: Auto-Clicker ---
-Frame(2, 674, 96, 474, 410)
-Lbl(2, 688, 104, 90, "CLICKER", "FFFFFF", 26).SetFont("s10 bold")
-btnClk := Btn(2, 996, 102, 140, 28, "▶  Clicker starten", ClickerBtnToggle, CSEL, "FFFFFF")
+; ============================================================================
+; Seite 3: CLICKER
+; ============================================================================
+Frame(3, 12, 96, 1136, 410)
+Lbl(3, 26, 104, 90, "CLICKER", "FFFFFF", 26).SetFont("s10 bold")
+btnClk := Btn(3, 996, 102, 140, 28, "▶  Clicker starten", ClickerBtnToggle, CSEL, "FFFFFF")
 
-Card(2, 684, 138, 454, 166, "AUSLÖSER  ·  AKTION")
-Lbl(2, 694, 160, 70, "Taste", , 26, CROW)
-edClickKey := Edt(2, 766, 162, 52, "F6", true)
-Btn(2, 822, 160, 64, 26, "Wählen", ChooseClickKey)
-Choice(2, "cmode", ["Halten", "Umschalten"], 894, 160, 116, 26, "Umschalten", 4)
-Lbl(2, 694, 194, 70, "Aktion", , 26, CROW)
-Choice(2, "cact", ["Taste", "Maus"], 766, 194, 60, 26, "Maus", 4)
-edAct := Edt(2, 894, 196, 52, "w")
-Btn(2, 950, 194, 64, 26, "Wählen", ChooseActKey)
-Lbl(2, 694, 228, 70, "Maustaste", , 26, CROW)
-Choice(2, "cbtn", ["Links", "Mitte", "Rechts"], 766, 228, 76, 26, "Links", 4)
-Lbl(2, 694, 262, 70, "Position", , 26, CROW)
+n0 := pages[3].Length
+Card(3, 684, 138, 552, 356, "AUSLÖSER  ·  AKTION")
+Lbl(3, 694, 160, 70, "Taste", , 26, CROW)
+edClickKey := Edt(3, 766, 162, 52, "F6", true)
+Btn(3, 822, 160, 64, 26, "Wählen", ChooseClickKey)
+Choice(3, "cmode", ["Halten", "Umschalten"], 894, 160, 116, 26, "Umschalten", 4)
+Lbl(3, 694, 194, 70, "Aktion", , 26, CROW)
+Choice(3, "cact", ["Taste", "Maus"], 766, 194, 60, 26, "Maus", 4)
+edAct := Edt(3, 894, 196, 52, "w")
+Btn(3, 950, 194, 64, 26, "Wählen", ChooseActKey)
+Lbl(3, 694, 228, 70, "Maustaste", , 26, CROW)
+Choice(3, "cbtn", ["Links", "Mitte", "Rechts"], 766, 228, 76, 26, "Links", 4)
+Lbl(3, 694, 262, 70, "Position", , 26, CROW)
 g.SetFont("s9 c" CTXT)
-Choice(2, "cpos", ["Aktuelle Mausposition", "Feste Position"], 766, 262, 146, 26, "Aktuelle Mausposition", 4)
+Choice(3, "cpos", ["Aktuelle Mausposition", "Feste Position"], 766, 262, 146, 26, "Aktuelle Mausposition", 4)
 groups["cpos"][2].Move(916, , 104)
 groups["cpos"][2].OnEvent("Click", FixedPosClicked)
 g.SetFont("s10 c" CTXT)
-btnPickPos := Btn(2, 1024, 262, 38, 26, "⌖", PickFixedPos)
-edPos := Edt(2, 1066, 264, 66, "0,0")
+btnPickPos := Btn(3, 1024, 262, 38, 26, "⌖", PickFixedPos)
+edPos := Edt(3, 1066, 264, 66, "0,0")
 
-Card(2, 684, 312, 454, 186, "GESCHWINDIGKEIT")
-Lbl(2, 694, 334, 72, "Klicks/s", , 26, CROW)
-edCps := Edt(2, 766, 336, 52, "10")
-Lbl(2, 830, 334, 62, "Intervall", , 26, CROW)
-edMs := Edt(2, 894, 336, 60, "100")
+Lbl(3, 694, 306, 530, "Halten:  klickt, solange du die Taste drückst.", CMUTED, 22, CROW)
+Lbl(3, 694, 328, 530, "Umschalten:  einmal drücken startet, nochmal drücken stoppt.", CMUTED, 22, CROW)
+Lbl(3, 694, 360, 530, "Feste Position:  ⌖ drücken und ins Spiel klicken.", CMUTED, 22, CROW)
+Lbl(3, 694, 382, 530, "Im Hintergrund gilt die Stelle im Spielfenster, deine Maus bleibt frei.", CMUTED, 22, CROW)
+for i, c in pages[3]
+    if i > n0 {
+        c.GetPos(&cx)
+        c.Move(cx - 660)
+    }
+n0 := pages[3].Length
+Card(3, 684, 312, 552, 356, "GESCHWINDIGKEIT")
+Lbl(3, 694, 334, 72, "Klicks/s", , 26, CROW)
+edCps := Edt(3, 766, 336, 52, "10")
+Lbl(3, 830, 334, 62, "Intervall", , 26, CROW)
+edMs := Edt(3, 894, 336, 60, "100")
 edCps.OnEvent("Change", CpsChanged)
 edMs.OnEvent("Change", MsChanged)
-Lbl(2, 966, 334, 50, "Halten", , 26, CROW)
-edCHold := Edt(2, 1018, 336, 44, "5")
-Lbl(2, 1066, 334, 30, "ms", CMUTED, 26, CROW)
+Lbl(3, 966, 334, 50, "Halten", , 26, CROW)
+edCHold := Edt(3, 1018, 336, 44, "5")
+Lbl(3, 1066, 334, 30, "ms", CMUTED, 26, CROW)
 for i, n in [1, 5, 10, 20, 50, 100, 200]
-    Btn(2, 694 + (i - 1) * 63, 368, 59, 26, n "/s", SetCps.Bind(n))
-Toggle(2, "var", "Variation ±20 %", 694, 400, 214, 26)
-Toggle(2, "unl", "Unbegrenzt (max. Tempo)", 912, 400, 218, 26)
-lbBig := Lbl(2, 694, 434, 436, "", CTXT, 56, CPANEL2)
-lbBig.SetFont("s18 bold")
+    Btn(3, 694 + (i - 1) * 63, 368, 59, 26, n "/s", SetCps.Bind(n))
+Toggle(3, "var", "Variation ±20 %", 694, 400, 214, 26)
+Toggle(3, "unl", "Unbegrenzt (max. Tempo)", 912, 400, 218, 26)
+lbBig := Lbl(3, 694, 440, 532, "", CTXT, 218, CPANEL2)
+lbBig.SetFont("s26 bold")
 lbBig.Opt("+Center")
+for i, c in pages[3]
+    if i > n0 {
+        c.GetPos(&cx, &cy)
+        c.Move(cx - 100, cy - 174)
+    }
 
 ; ============================================================================
 ; Seite 4: Einstellungen (Allgemein | Eingabe + Fenster | Auto-Pause)
 ; ============================================================================
-Frame(4, 92, 96, 320, 340, "ALLGEMEIN")
-Frame(4, 420, 96, 320, 340, "EINGABE  ·  FENSTER")
-Frame(4, 748, 96, 320, 340, "AUTO-PAUSE")
+Frame(4, 92, 96, 320, 376, "ALLGEMEIN")
+Frame(4, 420, 96, 320, 376, "EINGABE  ·  FENSTER")
+Frame(4, 748, 96, 320, 376, "AUTO-PAUSE")
 
 Lbl(4, 104, 134, 126, "Makro abspielen")
 edRunKey := Edt(4, 234, 135, 60, "F1", true)
@@ -900,15 +957,15 @@ btnTop := Btn(4, 104, 372, 296, 26, "☐ Immer im Vordergrund", ToggleTop, CPANE
 Toggle(4, "minimize", "Beim Start zum Icon verkleinern", 104, 404, 296, 26, true)
 
 g.SetFont("s9 c" CTXT)
-Lbl(4, 432, 134, 296, "Eingabe-Modus (bei gebundenem Fenster)", CMUTED, 20)
-Choice(4, "inmode", ["Normal", "Hintergrund", "Kurz aktivieren"], 432, 156, 96, 28, "Hintergrund", 4)
+Lbl(4, 432, 134, 296, "Eingabe-Modus", CMUTED, 20)
+Choice(4, "inmode", ["Normal", "Hintergrund", "Kurz aktivieren"], 432, 156, 96, 28, "Normal", 4)
 Lbl(4, 432, 198, 30, "Art", CMUTED, 24)
 Choice(4, "msgsend", ["Post", "Send"], 464, 196, 48, 26, "Post", 4)
 Lbl(4, 572, 198, 30, "Ziel", CMUTED, 24)
 Choice(4, "msgtarget", ["Fenster", "Element"], 604, 196, 58, 26, "Element", 4)
 g.SetFont("s10 c" CTXT)
 Lbl(4, 432, 236, 112, "Klick-Delay (ms)", CMUTED, 24)
-edBgDelay := Edt(4, 546, 237, 50, "30")
+edBgDelay := Edt(4, 546, 237, 50, "50")
 Toggle(4, "keepact", "Aktiv halten", 604, 234, 124, 28, true)
 Lbl(4, 432, 278, 296, "FENSTER ZUORDNEN", CMUTED, 20)
 edGameExe := Edt(4, 432, 302, 196, "", false, false)
@@ -916,6 +973,7 @@ Btn(4, 634, 300, 94, 28, "Von Inst.", GameExeFromSlot)
 Toggle(4, "autowin", "Automatisch zuordnen", 432, 338, 296, 28, false)
 Btn(4, 432, 374, 150, 28, "Jetzt zuordnen", AutoNow)
 Lbl(4, 432, 408, 296, "Prüft alle 2,5 s auf neue Fenster.", CMUTED, 20)
+Toggle(4, "mguard", "Klicks warten, wenn Maus im Spiel", 432, 434, 296, 28, true)
 
 Toggle(4, "apause", "Auto-Pause aktiv", 760, 134, 296, 28, true)
 Lbl(4, 760, 172, 296, "Auslöser", CMUTED, 20)
@@ -954,8 +1012,8 @@ Lbl(5, 336, 104, 56, "Runden", CMUTED, 24)
 edRounds := Edt(5, 394, 106, 74, "0", false, false)
 edRounds.OnEvent("Change", SglChange.Bind("rounds"))
 g.SetFont("s9 c" CTXT)
-for hd in [[26, "#"], [48, "Taste"], [176, "Delay nach"], [258, "Einh."], [322, "Halten (ms)"], [410, "∞"]]
-    Lbl(5, hd[1], 134, 90, hd[2], CMUTED, 18)
+for hd in [[26, "#", 20], [48, "Taste", 124], [176, "Delay nach", 78], [258, "Einh.", 58], [320, "Halten (ms)", 84], [408, "∞", 22]]
+    Lbl(5, hd[1], 134, hd[3], hd[2], CMUTED, 18)
 Loop 12 {
     i := A_Index
     ry := 154 + (i - 1) * 26
@@ -1000,8 +1058,8 @@ Lbl(5, 1000, 132, 56, "Runden", CMUTED, 24)
 edPtRounds := Edt(5, 1058, 134, 78, "0", false, false)
 edPtRounds.OnEvent("Change", PtRoundsChange)
 g.SetFont("s9 c" CTXT)
-for hd in [[692, "#"], [714, "Setzen"], [798, "X"], [858, "Y"], [918, "Delay"], [984, "Einh."], [1044, "Anz."], [1084, "Klick"]]
-    Lbl(5, hd[1], 162, 70, hd[2], CMUTED, 18)
+for hd in [[692, "#", 20], [714, "Setzen", 78], [798, "X", 54], [858, "Y", 54], [918, "Delay", 60], [984, "Einh.", 54], [1044, "Anz.", 38], [1084, "Klick", 52]]
+    Lbl(5, hd[1], 162, hd[3], hd[2], CMUTED, 18)
 Loop 10 {
     i := A_Index
     ry := 182 + (i - 1) * 28
@@ -1027,342 +1085,160 @@ Loop 10 {
 Lbl(5, 692, 474, 444, "⌖ Setzen → im Spiel auf den Punkt klicken · Koordinaten relativ zum Fenster", CMUTED, 22)
 g.SetFont("s10 c" CTXT)
 
-; ============================================================================
-; Seite 9: START (Startseite mit Kacheln)
-; ============================================================================
-icKeysB64 := "
+icErwB64 := "
 (Join
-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
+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
 )"
-icKeys := A_Temp "\Vendetta_ic_keys.png"
-try WriteB64File(icKeysB64, icKeys)
-icMacroB64 := "
-(Join
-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
-)"
-icMacro := A_Temp "\Vendetta_ic_macro.png"
-try WriteB64File(icMacroB64, icMacro)
-icClickerB64 := "
-(Join
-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
-N17Ypl8AAAAASUVORK5CYII=
-)"
-icClicker := A_Temp "\Vendetta_ic_clicker.png"
-try WriteB64File(icClickerB64, icClicker)
-icInstB64 := "
-(Join
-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
-QmCC
-)"
-icInst := A_Temp "\Vendetta_ic_inst.png"
-try WriteB64File(icInstB64, icInst)
-icProfileB64 := "
-(Join
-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
-)"
-icProfile := A_Temp "\Vendetta_ic_profile.png"
-try WriteB64File(icProfileB64, icProfile)
-icSettingsB64 := "
-(Join
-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
-)"
-icSettings := A_Temp "\Vendetta_ic_settings.png"
-try WriteB64File(icSettingsB64, icSettings)
+icErw := A_Temp "\Vendetta_ic_erw.png"
+try WriteB64File(icErwB64, icErw)
 
-Frame(9, 12, 56, 1136, 58)
-Lbl(9, 28, 63, 520, "Willkommen bei Vendetta", "FFFFFF", 26).SetFont("s13 bold")
-Lbl(9, 28, 88, 520, "Wähle aus, was du einstellen oder starten möchtest.", CMUTED, 20)
-lbHome := Lbl(9, 560, 72, 572, "", CTXT, 26)
-lbHome.Opt("+Right")
-
-Tile(x, y, icon, title, desc, cb) {
-    Reg(9, g.Add("Text", Format("x{} y{} w369 h164 Background{}", x, y, CBORD)))
-    Btn(9, x + 1, y + 1, 367, 162, "", cb, CPANEL)
-    if FileExist(icon) {
-        try {
-            pic := Reg(9, g.Add("Picture", Format("x{} y{} w64 h64", x + 152, y + 24), icon))
-            pic.OnEvent("Click", cb)
-        }
-    }
-    t := Btn(9, x + 2, y + 100, 365, 26, title, cb, CPANEL, "FFFFFF")
-    t.SetFont("s11 bold")
-    Btn(9, x + 2, y + 126, 365, 22, desc, cb, CPANEL, CMUTED)
+; ============================================================================
+; Seite 9: ÜBERSICHT (was läuft gerade)
+; ============================================================================
+; Karte mit Rahmen; die Fläche selbst ist anklickbar
+OvCard(x, y, w, h, cb := "") {
+    f := Reg(9, g.Add("Text", Format("x{} y{} w{} h{} Background{}", x, y, w, h, CBORD)))
+    c := Btn(9, x + 1, y + 1, w - 2, h - 2, "", IsObject(cb) ? cb : (*) => 0, CPANEL)
+    hotMap.Delete(c.Hwnd)                 ; sonst übermalt das Aufleuchten die Beschriftung
+    return [f, c]
 }
-Tile(12, 122, icKeys, "Tasten && Klicks", "Tasten und Klickpunkte im Takt drücken", (*) => ShowPage(5))
-Tile(395, 122, icMacro, "Makro-Recorder", "Abläufe aufnehmen und abspielen", (*) => ShowPage(2))
-Tile(778, 122, icClicker, "Auto-Clicker", "Schnell klicken mit eigener Taste", (*) => ShowPage(2))
-Tile(12, 300, icInst, "Instanzen", "Mehrere Spielfenster gleichzeitig steuern", (*) => ShowPage(8))
-Tile(395, 300, icProfile, "Profile", "Einstellungen speichern und laden", ProfileMenu)
-Tile(778, 300, icSettings, "Einstellungen", "Tasten, Eingabe-Modus und Auto-Pause", (*) => ShowPage(4))
-Tile(12, 478, icMacro, "Rappelz Erweckung", "Stats automatisch erwecken bis zum Zielwert", (*) => ShowPage(10))
+
+; --- Erweckung
+OvCard(12, 100, 1136, 132, (*) => ShowPage(10))
+if FileExist(icErw) {
+    ovPic := Reg(9, g.Add("Picture", "x30 y118 w64 h64", icErw))
+    ovPic.OnEvent("Click", (*) => ShowPage(10))
+}
+ovErwT := Lbl(9, 112, 110, 440, "Erweckung", "FFFFFF", 26, CPANEL)
+ovErwT.SetFont("s12 bold")
+ovErwR := Lbl(9, 560, 110, 410, "", CKEYTXT, 26, CPANEL)
+ovErwR.Opt("+Right")
+ovErwP := Reg(9, g.Add("Progress", Format("x112 y142 w858 h8 c{} Background{} Range0-1000", CACC, CBG), 0))
+ovErwB := Lbl(9, 112, 156, 858, "", CTXT, 22, CPANEL)
+ovErwG := Lbl(9, 112, 178, 858, "", CMUTED, 22, CPANEL)
+ovErwS := Lbl(9, 112, 200, 858, "", CMUTED, 22, CPANEL)
+btnOvErw := Btn(9, 988, 116, 144, 44, "▶  Starten", OvErwGo, CACC, "04262C")
+btnOvErw.SetFont("s11 bold")
+btnOvErwO := Btn(9, 988, 170, 144, 32, "Öffnen  ▸", (*) => ShowPage(10))
+
+; --- Instanzen und Clicker
+Lbl(9, 14, 242, 240, "INSTANZEN UND CLICKER", CMUTED, 20).SetFont("s9 bold")
+lbHome := Lbl(9, 300, 242, 846, "", CMUTED, 20)
+lbHome.Opt("+Right")
+lbHome.SetFont("s9")
+ovCells := []
+Loop 6 {
+    i := A_Index
+    cx := 12 + Mod(i - 1, 3) * 383
+    cy := 266 + ((i - 1) // 3) * 84
+    o := {all: OvCard(cx, cy, 370, 74, OvOpen.Bind(i))}
+    o.dot := Lbl(9, cx + 14, cy + 10, 18, "●", COFF, 24, CPANEL)
+    o.t := Lbl(9, cx + 34, cy + 10, 258, "", "FFFFFF", 24, CPANEL)
+    o.t.SetFont("s10 bold")
+    o.s := Lbl(9, cx + 34, cy + 38, 258, "", CMUTED, 22, CPANEL)
+    o.go := Btn(9, cx + 308, cy + 18, 48, 38, "▶", OvGo.Bind(i))
+    o.all.Push(o.dot, o.t, o.s, o.go)
+    for c in o.all
+        c.ovN := i
+    ovCells.Push(o)
+}
+
+; --- die ersten Tasten der gewählten Instanz (dieselben wie auf „Tasten & Klicks“)
+OvCard(12, 440, 1136, 232)
+ovKeyT := Lbl(9, 28, 448, 300, "Tasten", "FFFFFF", 26, CPANEL)
+ovKeyT.SetFont("s10 bold")
+btnOvSeq := Btn(9, 340, 448, 230, 26, "☐ der Reihe nach (1→…→12)", SeqToggle)
+btnOvAll := Btn(9, 988, 448, 144, 26, "Alle Tasten  ▸", (*) => ShowPage(5))
+g.SetFont("s9 c" CTXT)
+for hd in [[60, "Taste", 300], [424, "Pause danach", 240], [776, "Halten (ms)", 240]]
+    Lbl(9, hd[1], 478, hd[3], hd[2], CMUTED, 18, CPANEL)
+g.SetFont("s10 c" CTXT)
+ovKeys := []
+Loop 5 {
+    i := A_Index
+    cy := 498 + (i - 1) * 34
+    Lbl(9, 30, cy, 24, i, CMUTED, 26, CPANEL)
+    o := {key: Edt(9, 60, cy, 350, "", false, false), delay: Edt(9, 424, cy, 260, "", false, false), hold: Edt(9, 776, cy, 356, "", false, false)}
+    o.unit := Btn(9, 690, cy, 72, 25, "ms", UnitToggle.Bind(i))
+    for f, cue in Map("key", "Taste, z. B. F5", "delay", "Pause", "hold", "leer = kurz antippen") {
+        o.%f%.OnEvent("Change", OvKeyChange.Bind(i, f))
+        DllCall("SendMessageW", "ptr", o.%f%.Hwnd, "uint", 0x1501, "ptr", 1, "wstr", cue)      ; grauer Hinweis im leeren Feld
+    }
+    ovKeys.Push(o)
+}
 
 ; ============================================================================
 ; Seite 10: RAPPELZ ERWECKUNG (Logik steckt in RappelzErweckung_Lib.ahk)
@@ -1371,7 +1247,7 @@ pages.Push([])
 Frame(10, 12, 96, 560, 236, "ABLAUF")
 Lbl(10, 28, 126, 528, "Ein Schritt pro Zeile:", CMUTED, 20)
 Lbl(10, 28, 146, 528, "drag VON NACH · click P · rclick P · dclick P · hover P · key TASTE · wait MS", CMUTED, 20)
-edErwSteps := Reg(10, g.Add("Edit", Format("x28 y172 w528 h84 Multi WantReturn -Wrap VScroll -E0x200 c{} Background{}", CTXT, CEDIT)))
+edErwSteps := Reg(10, g.Add("Edit", Format("x28 y172 w528 h84 Multi WantReturn -Wrap VScroll -E0x200 c{} Background{}", CTXT, CROW)))
 DarkCtl(edErwSteps, "DarkMode_Explorer")
 Btn(10, 28, 262, 170, 28, "💾  Speichern", (*) => ErwSave())
 Btn(10, 206, 262, 170, 28, "↺  Neu laden", ErwLoadUI)
@@ -1381,7 +1257,7 @@ Btn(10, 28, 296, 528, 28, "📋  Vorlage: Enhance-Fenster (Enhance klicken + Too
 Frame(10, 12, 344, 560, 328, "LOG")
 Btn(10, 382, 352, 84, 24, "Kopieren", ErwLogCopy)
 Btn(10, 472, 352, 84, 24, "Leeren", ErwLogClear, , CREDTXT)
-edErwLog := Reg(10, g.Add("Edit", Format("x28 y384 w528 h276 Multi ReadOnly VScroll -E0x200 c{} Background{}", CTXT, CEDIT)))
+edErwLog := Reg(10, g.Add("Edit", Format("x28 y384 w528 h276 Multi ReadOnly VScroll -E0x200 c{} Background{}", CTXT, CROW)))
 edErwLog.SetFont("s9")
 DarkCtl(edErwLog, "DarkMode_Explorer")
 DllCall("SendMessage", "ptr", edErwLog.Hwnd, "uint", 0xC5, "ptr", 0x7FFFFFFE, "ptr", 0)      ; keine Längenbegrenzung
@@ -1396,22 +1272,22 @@ lbErwHint := Lbl(10, 604, 126, 452, "", CMUTED, 20)
 btnErwView := Btn(10, 1056, 125, 76, 21, "✎ Text", ErwViewToggle, CPANEL2, CMUTED)
 btnErwStat := Btn(10, 604, 150, 226, 28, "", ErwStatMenu, CFIELD)
 btnErwStat.Opt("+Left")
-Btn(10, 830, 150, 18, 28, "▾", ErwStatMenu, CFIELD, CMUTED)
+Link(btnErwStat, Btn(10, 830, 150, 18, 28, "▾", ErwStatMenu, CFIELD, CMUTED))
 Lbl(10, 854, 150, 28, "Min", CMUTED, 28)
 edErwVal := Edt(10, 882, 153, 46, "")
 Lbl(10, 936, 150, 30, "Max", CMUTED, 28)
 edErwHi := Edt(10, 966, 153, 46, "")
 Btn(10, 1020, 150, 112, 28, "＋ Hinzufügen", ErwAddTarget)
 erwText := false, erwRows := []
-lvErw := Reg(10, g.Add("ListView", Format("x604 y184 w528 h96 -Multi -Hdr -E0x200 +LV0x10000 Background{} c{}", CROW, CTXT), ["", "Stat", "Bereich"]))
-lvErw.ModifyCol(1, 28), lvErw.ModifyCol(2, 350), lvErw.ModifyCol(3, 124)
+lvErw := Reg(10, g.Add("ListView", Format("x604 y184 w528 h96 -Multi -Hdr -E0x200 +LV0x10000 Background{} c{}", CROW, CTXT), ["", "Stat", "Bereich", "Chance"]))
+lvErw.ModifyCol(1, 28), lvErw.ModifyCol(2, 292), lvErw.ModifyCol(3, 96), lvErw.ModifyCol(4, "88 Right")
 DarkCtl(lvErw, "DarkMode_Explorer")
 lvErw.OnEvent("Click", ErwRowClick)
 lvErw.OnEvent("DoubleClick", ErwRowDouble)
 lvErw.OnEvent("ContextMenu", ErwRowMenu)
 lvErw.OnNotify(-12, ErwRowDraw)
 lvErw.OnNotify(-155, ErwRowKey)
-edErwTargets := Reg(10, g.Add("Edit", Format("x604 y184 w528 h96 Multi WantReturn -Wrap VScroll -E0x200 c{} Background{}", CTXT, CEDIT)))
+edErwTargets := Reg(10, g.Add("Edit", Format("x604 y184 w528 h96 Multi WantReturn -Wrap VScroll -E0x200 c{} Background{}", CTXT, CROW)))
 DarkCtl(edErwTargets, "DarkMode_Explorer")
 Btn(10, 604, 285, 92, 28, "✎ Ändern", ErwChangeTarget)
 Btn(10, 702, 285, 104, 28, "✖ Entfernen", ErwRemoveRow, , CREDTXT)
@@ -1437,7 +1313,13 @@ for c in groups["erwmode"]
 tg["erwinf"].OnEvent("Click", ErwInfClick)
 Lbl(10, 1102, 352, 30, "ms", CMUTED, 28)
 
-Frame(10, 588, 404, 560, 268, "STEUERUNG")
+Frame(10, 588, 404, 560, 268)
+Lbl(10, 602, 409, 90, "STEUERUNG", "FFFFFF", 22).SetFont("s10 bold")
+btnErwCh := Btn(10, 700, 408, 414, 26, "", ErwChances, CFIELD)
+btnErwCh.Opt("+Left")
+btnErwCh.SetFont("s9")
+Link(btnErwCh, Btn(10, 1114, 408, 18, 26, "▸", ErwChances, CFIELD, CMUTED))
+erwChScan := true, erwChMid := 0, erwChRes := "", erwChWin := "", erwRunNo := 0, erwChCol := Map(), footKey := "F10"
 Btn(10, 604, 440, 260, 34, "⌖  Kalibrieren", ErwAction.Bind("cal"))
 Btn(10, 872, 440, 260, 34, "✓  Punkt übernehmen", (*) => Erweckung.CalTake())
 Btn(10, 604, 482, 170, 34, "🔍  Test (Stats lesen)", ErwAction.Bind("test"))
@@ -1503,6 +1385,7 @@ Loop MAXROWS {
     r["go"] := Btn(8, 972, y + 1, 48, 28, "▶", RowCall.Bind(MultiGoStop, i))
     r["sk"] := Btn(8, 1024, y + 1, 50, 28, "—", RowCall.Bind(MultiKeyStart, i), CEDIT, CKEYTXT)
     r["xk"] := Btn(8, 1078, y + 1, 50, 28, "—", RowCall.Bind(MultiKeyStop, i), CEDIT, CKEYTXT)
+    Link(r["win"], a1), Link(r["keys"], a2), Link(r["pts"], a3), Link(r["mac"], a4)
     r["state"] := ""
     r["all"] := [bg, mk, ed, r["act"], r["win"], a1, kl, r["keys"], a2, r["pts"], a3, r["mac"], a4, r["dot"], r["st"], r["go"], r["sk"], r["xk"]]
     for c in r["all"]
@@ -1524,8 +1407,10 @@ lbProf.SetFont("s9 bold")
 lbProfHint := Lbl(0, 540, 522, 594, "", CMUTED, 20)
 lbProfHint.Opt("+Right")
 lbProfHint.SetFont("s8")
-lbPresets := g.Add("ListBox", Format("x26 y546 w1108 h80 +0x100 -E0x200 Background{} c{}", CROW, CTXT))
+lbPresets := g.Add("ListView", Format("x26 y546 w1108 h80 -Multi -Hdr -E0x200 +LV0x10000 Background{} c{}", CROW, CTXT), ["Preset"])
 lbPresets.SetFont("s10")
+lbPresets.ModifyCol(1, 1080)
+lbPresets.OnNotify(-12, LvDraw)
 DarkCtl(lbPresets, "DarkMode_Explorer")
 lbPresets.OnEvent("DoubleClick", ProfileLoadSel)
 g.SetFont("s10 c" CTXT)
@@ -1534,6 +1419,28 @@ pb2 := Btn(0, 144, 634, 124, 30, "💾  Speichern", ProfileSave)
 pb3 := Btn(0, 274, 634, 96, 30, "＋  Neu", ProfileSaveAs)
 pb4 := Btn(0, 376, 634, 138, 30, "✎  Umbenennen", ProfileRename)
 pb5 := Btn(0, 520, 634, 112, 30, "🗑  Löschen", ProfileDelete, CRUNBG, CREDTXT)
+
+; --- Offene Fenster (nur auf INSTANZEN, an derselben Stelle wie die Presets) ---
+owBox := g.Add("Text", Format("x12 y514 w1136 h160 Background{}", CBORD))
+owIn := g.Add("Text", Format("x14 y516 w1132 h156 Background{}", CBG))
+lbOw := Lbl(0, 26, 522, 150, "OFFENE FENSTER", CMUTED, 20)
+lbOw.SetFont("s9 bold")
+lbOwInfo := Lbl(0, 180, 522, 560, "", CMUTED, 20)
+lbOwInfo.SetFont("s8")
+g.SetFont("s9 c" CTXT)
+lvOw := g.Add("ListView", Format("x26 y546 w964 h118 -Multi -Hdr -E0x200 +LV0x10000 Background{} c{}", CROW, CTXT), ["Titel", "Programm", "Instanz", "Stand", "PID"])
+lvOw.ModifyCol(1, 480), lvOw.ModifyCol(2, 190), lvOw.ModifyCol(3, 130), lvOw.ModifyCol(4, 76), lvOw.ModifyCol(5, "60 Right")
+lvOw.OnNotify(-12, LvDraw)
+lvOw.OnEvent("ContextMenu", OwMenu)
+lvOw.OnEvent("DoubleClick", (c, row) => row ? OwRename() : 0)
+DarkCtl(lvOw, "DarkMode_Explorer")
+ob1 := Btn(0, 998, 546, 136, 27, "✎  Titel ändern", OwRename)
+ob2 := Btn(0, 998, 576, 136, 27, "↻  Aktualisieren", OwRefresh)
+ob3 := Btn(0, 998, 606, 136, 27, "✖  Beenden", OwKill, CRUNBG, CREDTXT)
+ob4 := Toggle(0, "owall", "Alle zeigen", 998, 636, 136, 27)
+ob4.OnEvent("Click", OwRefresh)
+g.SetFont("s10 c" CTXT)
+owCtrls := [owBox, owIn, lbOw, lbOwInfo, lvOw, ob1, ob2, ob3, ob4]
 
 ; --- Statuszeile + START/STOP ---
 sepLine := g.Add("Text", Format("x12 y682 w1136 h1 Background{}", CPANEL2))
@@ -1547,7 +1454,17 @@ btnClick.SetFont("s11 bold")
 btnStop := Btn(0, 1024, 690, 124, 52, "■  STOP", StopAll, , CREDTXT)
 btnStop.SetFont("s11 bold")
 profCtrls := [profBox, profIn, lbProf, lbProfHint, lbPresets, pb1, pb2, pb3, pb4, pb5]   ; nur auf MAKRO & CLICKER sichtbar
-bottomCtrls := [profBox, profIn, lbProf, lbProfHint, lbPresets, pb1, pb2, pb3, pb4, pb5, sepLine, lbStatus, lbMs, lbCps, lbCount, lbKeys, btnClick, btnStop]
+bottomCtrls := [owBox, owIn, lbOw, lbOwInfo, lvOw, ob1, ob2, ob3, ob4, profBox, profIn, lbProf, lbProfHint, lbPresets, pb1, pb2, pb3, pb4, pb5, sepLine, lbStatus, lbMs, lbCps, lbCount, lbKeys, btnClick, btnStop]
+
+; ============================================================================
+; Alles rechts neben die Seitenleiste rücken. Die Koordinaten oben gelten für den Inhalt allein (x ab 12, y ab 52).
+; ============================================================================
+for hw, c in g {
+    if c.HasOwnProp("side")
+        continue
+    c.GetPos(&cx, &cy)
+    c.Move(cx + SBW, cy - HDY)
+}
 
 ; ============================================================================
 ; Mini-Icon (ersetzt das grosse Fenster, solange etwas laeuft)
@@ -2567,6 +2484,8 @@ DllCall("LoadLibrary", "Str", "gdiplus", "Ptr")   ; GDI+ dauerhaft geladen lasse
 MINIH := 128
 mini.OnEvent("ContextMenu", MiniMenu)
 OnMessage(0x201, MiniDown)
+OnMessage(0x200, UiHover)
+UiTips()
 
 ; ============================================================================
 ; Start
@@ -2595,13 +2514,13 @@ g.OnEvent("Size", OnResize)
 OnMessage(0x20A, OnWheel)
 OnMessage(0x115, OnVScroll)
 ; Fenster verdeckt anzeigen, fertig zeichnen lassen, dann auf einen Schlag sichtbar machen
-ShowMainSmooth("w1160 h756")
+ShowMainSmooth("w1316 h716")
 ; falls Windows das Fenster maximiert startet (z. B. Verknuepfung "Maximiert"): auf Normalgroesse zuruecksetzen
 try {
     if WinGetMinMax("ahk_id " g.Hwnd) != 0
         WinRestore("ahk_id " g.Hwnd)
 }
-g.Show("w1160 h756")
+g.Show("w1316 h716")
 DarkTitle(g.Hwnd)          ; nach dem Anzeigen nochmal (Titelleiste ohne Icon/Text)
 Relayout()
 DllCall("SendMessage", "Ptr", g.Hwnd, "UInt", 0x127, "Ptr", 0x30001, "Ptr", 0)   ; Fokusrahmen aus
@@ -2609,6 +2528,7 @@ DllCall("SendMessage", "Ptr", g.Hwnd, "UInt", 0x127, "Ptr", 0x30001, "Ptr", 0)  
 SetTimer(UpdateInfo, 100)
 SetTimer(CpsTick, 1000)
 SetTimer(AutoTick, 2500)
+SetTimer(OwTick, 1500)
 SetTimer(CheckUpdate, -4000)                 ; kurz nach dem Start nach Updates schauen
 SetTimer(CheckUpdate, 3 * 3600 * 1000)       ; und danach alle 3 Stunden
 
@@ -2633,11 +2553,13 @@ Btn(page, x, y, w, h, txt, cb, bg := "", fg := "") {
     fg := fg = "" ? CTXT : fg
     c := g.Add("Text", Format("x{} y{} w{} h{} +0x200 +0x100 Center c{} Background{}", x, y, w, h, fg, bg), txt)
     c.OnEvent("Click", cb)
+    c.bg := bg
+    hotMap[c.Hwnd] := c
     return Reg(page, c)
 }
 
 Edt(page, x, y, w, val, ro := false, center := true) {
-    opt := Format("x{} y{} w{} -E0x200 c{} Background{}", x, y, w, CTXT, CEDIT)
+    opt := Format("x{} y{} w{} -E0x200 +Border c{} Background{}", x, y, w, CTXT, CEDIT)
     if ro
         opt .= " ReadOnly"
     if center
@@ -2686,7 +2608,8 @@ SetToggle(name, on) {
 }
 
 SetColor(c, bg, fg := "") {
-    c.Opt("+Background" bg)
+    c.bg := bg
+    c.Opt("+Background" (hotNow = c.Hwnd && hotMap.Has(c.Hwnd) ? Lighter(bg) : bg))
     if fg != ""
         c.SetFont("c" fg)
     c.Redraw()
@@ -2750,29 +2673,36 @@ ShowPage(n, *) {
         for c in pages[n] {
             c.Visible := !c.HasOwnProp("rowN") || c.rowN <= visRows
         }
-    showNav := (n != 9)          ; auf der Startseite keine Reiter, dort wird ueber die Kacheln gewaehlt
     for b in navBtns {
         on := (b.pg = n)
-        b.Visible := showNav
-        b.line.Visible := showNav
-        if showNav {
-            b.Opt("+Background" CBG)
-            b.SetFont("c" (on ? "FFFFFF" : CMUTED))
-            b.line.Opt("+Background" (on ? CACC : CBG))
+        for x in [b, b.ic] {
+            x.bg := on ? CSIDEON : CSIDE
+            x.Opt("+Background" (hotNow = x.Hwnd || hotNow = x.mate.Hwnd ? Lighter(x.bg) : x.bg))
+            x.SetFont("c" (on ? "FFFFFF" : CKEYTXT))
         }
+        b.line.Opt("+Background" (on ? CACC : CSIDE))
     }
+    if IsSet(lbTitle) && IsObject(lbTitle)
+        SetTxt(lbTitle, Map(9, "Was läuft gerade", 5, "Tasten && Klicks", 2, "Makro", 3, "Clicker", 10, "Rappelz Erweckung", 8, "Instanzen", 4, "Einstellungen")[n])
     if IsSet(lbEditing) && IsObject(lbEditing)
-        lbEditing.Visible := showNav
-    if IsSet(sepTop) && IsObject(sepTop)
-        sepTop.Move(, showNav ? 87 : 48)      ; Startseite: schmale Kopfzeile nur mit Logo
+        lbEditing.Visible := n != 10                      ; die Erweckung kennt keine Instanzen
+    if IsSet(btnBgWin) && IsObject(btnBgWin)
+        btnBg.Visible := btnBgWin.Visible := n != 10      ; die Erweckung hat ihren eigenen Schalter
     if IsSet(profCtrls) && IsObject(profCtrls)
         for c in profCtrls
-            c.Visible := (n = 2)      ; Preset-Liste nur bei MAKRO & CLICKER
+            c.Visible := (n = 2 || n = 3)      ; Preset-Liste nur bei Makro und Clicker
+    if IsSet(owCtrls) && IsObject(owCtrls)
+        for c in owCtrls
+            c.Visible := (n = 8)      ; offene Fenster nur bei INSTANZEN
     if n = 8
         try MultiRefresh()
+    if n = 8
+        try OwRefresh()
     ErwAutoSave()          ; noch nicht gespeicherte Eingaben der Erweckung sichern
-    if n = 10
+    if n = 10 || n = 9
         try ErwLoadUI()
+    if n = 9 && IsSet(ovCells)
+        try OvKeysLoad(), OvUpdate()
     if shown {
         DllCall("SendMessage", "Ptr", g.Hwnd, "UInt", 0xB, "Ptr", 1, "Ptr", 0)
         DllCall("RedrawWindow", "Ptr", g.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x185)
@@ -2931,6 +2861,7 @@ ValidPos(v) {
 
 ; Stelle fuer den Auto-Clicker festlegen: hinklicken oder mit der Maus draufzeigen und F2 druecken
 PickFixedPos(*) {
+    global fixOrg
     static busy := false
     if busy || clicking || recording
         return
@@ -2957,7 +2888,9 @@ PickFixedPos(*) {
         if win = g.Hwnd {
             SetInfo("Das war Vendetta selbst – ⌖ nochmal drücken und ins Spiel klicken")
         } else {
+            BgBindUnder(SelSlot(), win)
             edPos.Value := x "," y
+            fixOrg := edPos.Value "|" BgIn.Org(BgIn.Alive(SelSlot()) ? SelSlot().hwnd : win)
             SetInfo("Feste Position gesetzt: " x ", " y)
         }
     } else
@@ -2967,12 +2900,14 @@ PickFixedPos(*) {
 }
 
 CapturePos(*) {
-    MouseGetPos &x, &y
+    global fixOrg
+    MouseGetPos &x, &y, &win
     fc := ""
     try fc := g.FocusedCtrl
-    if fc = edPos || (fc != edDetail && sel["cpos"] = "Feste Position")
+    if fc = edPos || (fc != edDetail && sel["cpos"] = "Feste Position") {
         edPos.Value := x "," y
-    else
+        fixOrg := edPos.Value "|" BgIn.Org(BgIn.Alive(SelSlot()) ? SelSlot().hwnd : win)
+    } else
         edDetail.Value := x "," y
 }
 
@@ -3025,30 +2960,34 @@ UpdateInfo() {
     if recording
         SetTxt(lbRec, "  ●  AUFNAHME (" sl.name ")  ·  " recCount " Aktionen  ·  " Round(QPC() - lastEvT) " ms seit der letzten")
     else if anyRun
-        SetTxt(lbRec, "  ►  MAKRO LÄUFT  ·" runTxt)
+        SetTxt(lbRec, "  ►  " (sl.note != "" ? "WARTET: " sl.note : "MAKRO LÄUFT  ·" runTxt))
     else {
         total := 0
         for sp in steps
             total += sp["delay"]
-        SetTxt(lbRec, "  " sl.name "  ·  Preset: " pre "  ·  " steps.Length " Schritte  ·  " Round(total / 1000, 1) " s")
+        SetTxt(lbRec, "  " sl.name (BgMode() ? "  ·  Hintergrund: " (BgName(sl) = "" ? "kein Fenster" : ShortText(BgName(sl), 18)) : "") "  ·  Preset: " pre "  ·  " steps.Length " Schritte  ·  " Round(total / 1000, 1) " s")
     }
 
     if recording
-        SetTxt(lbMs, "  " Round(QPC() - lastEvT) " ms seit letzter Aktion")
+        FootTxt(lbMs, "  " Round(QPC() - lastEvT) " ms seit letzter Aktion")
     else if sl.running
-        SetTxt(lbMs, "  Schritt " sl.curStep "/" sl.steps.Length "  ·  " sl.curDelay " ms")
+        FootTxt(lbMs, "  Schritt " sl.curStep "/" sl.steps.Length "  ·  " sl.curDelay " ms")
     else
-        SetTxt(lbMs, "  Intervall: " Round(IntervalMs(), 1) " ms")
-    SetTxt(lbCps, "  CPS: " cps)
-    SetTxt(lbKeys, "Clicker: " edClickKey.Value "  ·  Makro: " edRunKey.Value "  ·  Aufnahme: " edRecKey.Value "  ·  Not-Aus: " edNotKey.Value)
-    SetTxt(lbCount, "Klicks: " totalClicks "   ·   Tasten: " totalKeys)
+        FootTxt(lbMs, curPage = 3 ? "  Intervall: " Round(IntervalMs(), 1) " ms" : "")
+    FootTxt(lbCps, curPage = 3 || clicking ? "  CPS: " cps : "")
+    FootTxt(lbKeys, "Clicker: " edClickKey.Value "  ·  Makro: " edRunKey.Value "  ·  Aufnahme: " edRecKey.Value "  ·  Not-Aus: " edNotKey.Value)
+    BgUi()
+    if curPage = 10
+        FootErw()
+    FootTxt(lbCount, "Klicks: " totalClicks "   ·   Tasten: " totalKeys)
     macroTxt := runN ? runN "x AN" : "aus"
     winTxt := "alle"
     if boundN
         winTxt := boundN "x " sel["inmode"]
     SetTxt(lbBig, Round(IntervalMs(), 1) " ms   ·   " cps " CPS")
-    SetTxt(lbHome, slots.Length " Instanzen  ·  " runN " laufen  ·  " boundN " Fenster gebunden  ·  Profil: " (curProfile = "" ? "—" : curProfile) "   ")
-    SetTxt(btnClick, curPage = 10 ? (Erweckung.Running ? "■  ERWECKUNG" : "▶  ERWECKEN") : curPage = 5 ? "▶  START" : curPage = 2 ? "START MAKRO" : "START ALLE")
+    OvUpdate()
+    SetTxt(lbHome, slots.Length " Instanzen  ·  " runN " laufen  ·  " boundN " Fenster gebunden  ·  Preset: " (curProfile = "" ? "—" : curProfile) "   ")
+    SetTxt(btnClick, curPage = 10 ? (Erweckung.Running ? "■  ERWECKUNG" : "▶  ERWECKEN") : curPage = 5 ? "▶  START" : curPage = 2 ? "START MAKRO" : curPage = 3 ? (clicking ? "■  CLICKER" : "▶  CLICKER") : "START ALLE")
     SetTxt(btnClk, clicking ? "■  Clicker stoppen" : "▶  Clicker starten")
     if mRows.Length
         MultiUpdate()
@@ -3065,6 +3004,20 @@ UpdateInfo() {
     }
 }
 
+; Statuszeile unten: auf der Erweckungsseite gilt FootErw
+FootTxt(c, txt) {
+    if curPage != 10
+        SetTxt(c, txt)
+}
+
+; unten auf der Erweckungsseite: was dort zählt, statt Klicks und Tempo
+FootErw() {
+    SetTxt(lbCount, Erweckung.Running ? "Wurf " Max(erwRunNo, 1) : "Erweckung bereit")
+    SetTxt(lbMs, "")
+    SetTxt(lbCps, "")
+    SetTxt(lbKeys, "Start/Stopp: " footKey "  ·  Not-Aus: " edNotKey.Value)
+}
+
 CpsTick() {
     global clickCount, cps
     cps := clickCount
@@ -3077,6 +3030,10 @@ CpsTick() {
 StartCurrent(*) {
     if curPage = 10 {
         ErwAction("run")
+        return
+    }
+    if curPage = 3 {
+        ClickerBtnToggle()
         return
     }
     if clicking || AnyRunning() || recording
@@ -3124,6 +3081,13 @@ ArmStop() {
 
 ExitHandler(*) {
     DllCall("winmm\timeEndPeriod", "UInt", 1)
+    for sl in slots
+        try {
+            ReleaseAll(sl)                                   ; nichts im Spiel gedrückt zurücklassen
+            if sl.bg
+                BgIn.Rest(sl)
+        }
+    try OwShowAll()                                          ; versteckte Fenster nicht zurücklassen
     try ErwAutoSave()
     try SaveSession()
 }
@@ -3142,27 +3106,35 @@ TaskCount(sl, mode) {
 }
 
 LaunchTasks(sl, mode) {
+    global bgWhy
+    bgWhy := ""
     if sl.tasks > 0
         return 0
     n := TaskCount(sl, mode)
     if !n
         return 0
+    if BgMode() && (bgWhy := BgReady(sl)) != ""
+        return 0
+    sl.bg := BgMode()
+    sl.hold := ""
+    sl.note := ""
+    sl.others := ""
     sl.running := true
     if (mode = "all" || mode = "macro") && sl.steps.Length > 0 {
         sl.tasks++
-        SetTimer(RunMacro.Bind(sl), -1)
+        Takt.Add(MacroJob(sl))
     }
     if (mode = "all" || mode = "keys" || mode = "kp") && sl.seqOn && SeqHasKeys(sl) {
         sl.tasks++
-        SetTimer(SeqLoop.Bind(sl), -1)
+        Takt.Add(SeqJob(sl))
     }
     if (mode = "all" || mode = "keys" || mode = "kp") && sl.sglOn && sl.sglKey != "" {
         sl.tasks++
-        SetTimer(SingleLoop.Bind(sl), -1)
+        Takt.Add(SingleJob(sl))
     }
     if (mode = "all" || mode = "points" || mode = "kp") && sl.ptOn && PtsHaveData(sl) {
         sl.tasks++
-        SetTimer(PointLoop.Bind(sl), -1)
+        Takt.Add(PointJob(sl))
     }
     return n
 }
@@ -3172,12 +3144,17 @@ StartSlots(mode) {
         return
     first := !AnyRunning()
     started := 0
+    why := ""
     for sl in slots {
-        if sl.active && !sl.running && LaunchTasks(sl, mode)
+        if !sl.active || sl.running
+            continue
+        if LaunchTasks(sl, mode)
             started++
+        else if bgWhy != ""
+            why := bgWhy
     }
     if !started {
-        SetInfo("Nichts zu starten (Instanz AN + Makro, Tasten-Reihe oder Einzeltaste nötig)")
+        BgWarn(why = "" ? "Nichts zu starten (Instanz AN + Makro, Tasten-Reihe oder Einzeltaste nötig)" : why, why != "")
         return
     }
     if first {
@@ -3187,7 +3164,7 @@ StartSlots(mode) {
         ToMini()
     }
     suffix := started > 1 ? "en" : ""
-    SetInfo("Läuft (" started " Instanz" suffix ") - Stop mit " edRunKey.Value)
+    SetInfo(why = "" ? "Läuft " (BgMode() ? "im Hintergrund " : "") "(" started " Instanz" suffix ") - Stop mit " edRunKey.Value : why)
 }
 
 TaskDone(sl) {
@@ -3197,6 +3174,8 @@ TaskDone(sl) {
     sl.tasks := 0
     sl.running := false
     ReleaseAll(sl)
+    sl.hold := ""
+    sl.note := ""
     if !AnyRunning() {
         StopTypePoll()
         SetColor(btnRun, CPANEL2, CTXT)
@@ -3212,7 +3191,7 @@ StartSlot(i) {
         return
     first := !AnyRunning()
     if !LaunchTasks(sl, "all") {
-        SetInfo(sl.name ": nichts zu starten (Makro, Tasten-Reihe oder Einzeltaste)")
+        BgWarn(bgWhy = "" ? sl.name ": nichts zu starten (Makro, Tasten-Reihe oder Einzeltaste)" : bgWhy, bgWhy != "")
         return
     }
     if first {
@@ -3222,6 +3201,13 @@ StartSlot(i) {
         ToMini()
     }
     SetInfo(sl.name " gestartet")
+}
+
+; Meldung auch dann zeigen, wenn Vendetta gerade nur als Icon zu sehen ist
+BgWarn(txt, loud) {
+    SetInfo(txt)
+    if loud && !WinActive("ahk_id " g.Hwnd)
+        TrayTip(txt, "Vendetta", "Icon!")
 }
 
 AnyRunning() {
@@ -3349,8 +3335,16 @@ StartClicker() {
             fixed := false
     }
 
-    if !fixed && (BgOn(sl) || SwapOn(sl)) {
-        MouseGetPos &px, &py   ; im Hintergrund-Modus Klickposition beim Start merken
+    sl.bg := BgMode()
+    sl.hold := ""
+    sl.note := ""
+    sl.others := ""
+    if sl.bg {
+        StartClickerBg(sl, act, key, btn, fixed, px, py)
+        return
+    }
+    if !fixed && SwapOn(sl) {
+        MouseGetPos &px, &py   ; Klickposition beim Start merken
         fixed := true
     }
 
@@ -3416,6 +3410,50 @@ StartClicker() {
     SetInfo("Bereit")
 }
 
+; Clicker im Hintergrund: läuft als Aufgabe im gemeinsamen Takt, die Stelle gilt im Spielfenster
+StartClickerBg(sl, act, key, btn, fixed, px, py) {
+    global clicking
+    if (why := BgReady(sl)) != "" {
+        BgWarn(why, true)
+        return
+    }
+    cx := 0
+    cy := 0
+    if act = "Maus" {
+        if DllCall("IsIconic", "ptr", sl.hwnd) {
+            BgWarn("Spiel ist minimiert – bitte wiederherstellen (darf verdeckt sein)", true)
+            return
+        }
+        if fixed {
+            p := StrSplit(fixOrg, "|")
+            BgIn.ToClient(sl, px, py, p.Length >= 2 && p[1] = edPos.Value ? p[2] : "", &cx, &cy)
+        } else {
+            BgIn.RealMouse(&px, &py)
+            if BgIn.RootAt(px, py) != sl.hwnd {
+                BgWarn("Zeige mit der Maus auf die Stelle im Spiel und drücke " edClickKey.Value " – oder nimm „Feste Position“", true)
+                return
+            }
+            BgIn.ToClient(sl, px, py, "", &cx, &cy)
+        }
+        if !BgIn.Inside(sl, cx, cy) {
+            BgWarn("Die Position liegt nicht im Spielfenster – bitte mit ⌖ neu setzen", true)
+            return
+        }
+    }
+    j := ClickJob(sl)
+    j.act := act
+    j.keyName := key
+    j.btn := btn
+    j.pos := {x: cx, y: cy, client: true}
+    clicking := true
+    StartTypePoll()
+    ArmStop()
+    ToMini()
+    SetInfo("Clicker läuft im Hintergrund - Stop mit " edClickKey.Value)
+    SetColor(btnClick, CSEL)
+    Takt.Add(j)
+}
+
 ; ============================================================================
 ; Makro: Schrittliste
 ; ============================================================================
@@ -3424,8 +3462,14 @@ ReadForm() {
         "type", stepType,
         "detail", Trim(edDetail.Value),
         "hold", Num(edHold.Value, 50),
-        "delay", Num(edDelay.Value, 300)
+        "delay", Num(edDelay.Value, 300),
+        "org", StepOrg(edDetail.Value)
     )
+}
+
+; Lage des Spielfensters zu einer Position: so stimmt sie auch noch, wenn das Fenster später woanders steht
+StepOrg(detail) {
+    return RegExMatch(detail, "-?\d+\s*,\s*-?\d+") ? BgIn.Org(SelSlot().hwnd) : ""
 }
 
 Refresh(sel := 0) {
@@ -3457,7 +3501,10 @@ UpdateStep(*) {
     r := lv.GetNext()
     if !r
         return
-    steps[r] := ReadForm()
+    st := ReadForm()
+    if st["detail"] = steps[r]["detail"] && steps[r].Has("org")
+        st["org"] := steps[r]["org"]
+    steps[r] := st
     Refresh(r)
 }
 
@@ -3497,28 +3544,19 @@ ToggleRun(*) {
     StartSlots("all")
 }
 
-RunMacro(sl) {
-    loops := Num(edLoops.Value, 0)
-    n := 0
-    while sl.running {
-        n++
-        for i, st in sl.steps {
-            if !sl.running
-                break
-            sl.curStep := i
-            sl.curDelay := st["delay"]
-            PauseGate(sl)
-            if !sl.running
-                break
-            DoStep(sl, st)
-        }
-        if loops > 0 && n >= loops
-            break
-    }
-    TaskDone(sl)
-}
-
 ReleaseAll(sl) {
+    if sl.bg {
+        if BgIn.Alive(sl) {
+            for k in sl.held
+                BgIn.Key(sl, k, "up")
+            w := BgIn.Of(sl.hwnd)
+            for b in sl.heldM
+                BgIn.Button(sl, b, false, w.x, w.y)
+        }
+        sl.held.Clear()
+        sl.heldM.Clear()
+        return
+    }
     sw := SwapOn(sl) && (sl.held.Count || sl.heldM.Count)
     if sw
         SwapBegin(sl)
@@ -3530,95 +3568,6 @@ ReleaseAll(sl) {
     sl.heldM.Clear()
     if sw
         SwapEnd(sl)
-}
-
-WaitMs(sl, ms) {
-    if ms <= 0
-        return
-    target := QPC() + ms
-    while sl.running {
-        if IsPaused(sl) {
-            t1 := QPC()
-            PauseGate(sl)
-            target += QPC() - t1
-        }
-        rem := target - QPC()
-        if rem <= 0
-            break
-        Sleep(rem > 2 ? 1 : -1)
-    }
-}
-
-DoStep(sl, s) {
-    global totalClicks, totalKeys
-    t := s["type"], d := s["detail"], h := s["hold"]
-    swap := SwapOn(sl) && t != "Nur warten" && t != "Mausbewegung"
-    if swap
-        SwapBegin(sl)
-    switch t {
-        case "Taste":
-            totalKeys++
-            if d != "" {
-                KeySend(sl, d, "down")
-                sl.held[d] := 1
-                WaitMs(sl, h)
-                if sl.held.Has(d) {
-                    KeySend(sl, d, "up")
-                    sl.held.Delete(d)
-                }
-            }
-        case "Linksklick", "Rechtsklick", "Mittelklick":
-            btn := t = "Linksklick" ? "Left" : t = "Rechtsklick" ? "Right" : "Middle"
-            totalClicks++
-            ParsePos(d, &x, &y)
-            MouseSend(sl, btn, "down", x, y)
-            sl.heldM[btn] := 1
-            WaitMs(sl, h)
-            if sl.heldM.Has(btn) {
-                MouseSend(sl, btn, "up", x, y)
-                sl.heldM.Delete(btn)
-            }
-        case "Mausbewegung":
-            if ParsePos(d, &x, &y) {
-                if BgOn(sl) {
-                    sl.bgX := x
-                    sl.bgY := y
-                    sl.bgHas := true
-                } else
-                    MouseMove x, y, 0
-            }
-        case "Taste runter":
-            totalKeys++
-            if d != "" {
-                KeySend(sl, d, "down")
-                sl.held[d] := 1
-            }
-        case "Taste hoch":
-            if d != "" {
-                KeySend(sl, d, "up")
-                if sl.held.Has(d)
-                    sl.held.Delete(d)
-            }
-        case "Maus runter", "Maus hoch":
-            p := StrSplit(d, " ", , 2)
-            btn := p.Length >= 1 && p[1] != "" ? p[1] : "Left"
-            x := ""
-            y := ""
-            if p.Length >= 2
-                ParsePos(p[2], &x, &y)
-            if t = "Maus runter" {
-                totalClicks++
-                MouseSend(sl, btn, "down", x, y)
-                sl.heldM[btn] := 1
-            } else {
-                MouseSend(sl, btn, "up", x, y)
-                if sl.heldM.Has(btn)
-                    sl.heldM.Delete(btn)
-            }
-    }
-    if swap
-        SwapEnd(sl)
-    WaitMs(sl, s["delay"])
 }
 
 ; ============================================================================
@@ -3647,11 +3596,21 @@ AddEv(typ, detail) {
         lv.Modify(recLast, "Col5", d)
     }
     lastEvT := t
-    steps.Push(Map("type", typ, "detail", detail, "hold", 0, "delay", 0))
+    steps.Push(Map("type", typ, "detail", detail, "hold", 0, "delay", 0, "org", InStr(detail, ",") ? RecOrg() : ""))
     recLast := steps.Length
     recCount++
     lv.Add(, recLast, typ, detail, 0, 0)
     lv.Modify(recLast, "Vis")
+}
+
+; Lage des Fensters, in dem gerade aufgenommen wird
+RecOrg() {
+    h := SelSlot().hwnd
+    if !BgIn.Alive(SelSlot()) {
+        BgIn.RealMouse(&x, &y)
+        h := BgIn.RootAt(x, y)
+    }
+    return BgIn.Org(h)
 }
 
 StartRecording() {
@@ -3777,6 +3736,7 @@ RowsToUI() {
     edSglKey.Value := sl.sglKey
     edSglDelay.Value := sl.sglDelay
     edRounds.Value := sl.rounds
+    OvKeysLoad()
 }
 
 SetForeverTile(i, on) {
@@ -3841,70 +3801,6 @@ SeqHasKeys(sl) {
             return true
     }
     return false
-}
-
-SeqLoop(sl) {
-    global totalKeys
-    for r in sl.rows {
-        key := r["key"]
-        if key != "" && r["forever"] {
-            KeySend(sl, key, "down")
-            sl.held[key] := 1
-        }
-    }
-    n := 0
-    while sl.running {
-        anyKey := false
-        for i, r in sl.rows {
-            if !sl.running
-                break
-            key := r["key"]
-            if key = "" || r["forever"]
-                continue
-            anyKey := true
-            PauseGate(sl)
-            if !sl.running
-                break
-            sl.curStep := i
-            totalKeys++
-            hold := NumF(r["hold"], 0)
-            if hold > 0 {
-                KeySend(sl, key, "down")
-                sl.held[key] := 1
-                WaitMs(sl, hold)
-                if sl.held.Has(key) {
-                    KeySend(sl, key, "up")
-                    sl.held.Delete(key)
-                }
-            } else
-                KeySend(sl, key, "tap")
-            d := NumF(r["delay"], 0) * (r["unit"] = "sec" ? 1000 : 1)
-            WaitMs(sl, Max(d, 10))
-        }
-        n++
-        rounds := Num(sl.rounds, 0)
-        if rounds > 0 && n >= rounds
-            break
-        if !anyKey
-            WaitMs(sl, 100)
-    }
-    TaskDone(sl)
-}
-
-SingleLoop(sl) {
-    global totalKeys
-    while sl.running {
-        PauseGate(sl)
-        if !sl.running
-            break
-        key := Trim(sl.sglKey)
-        if key != "" {
-            totalKeys++
-            KeySend(sl, key, "tap")
-        }
-        WaitMs(sl, Max(NumF(sl.sglDelay, 500), 10))
-    }
-    TaskDone(sl)
 }
 
 ; ============================================================================
@@ -3987,8 +3883,9 @@ PointPicked(*) {
     pointPick := 0
     if !i
         return
-    MouseGetPos &mx, &my
+    MouseGetPos &mx, &my, &win
     sl := SelSlot()
+    BgBindUnder(sl, win)
     x := mx
     y := my
     where := " (Bildschirm)"
@@ -4009,60 +3906,6 @@ PointPickTimeout() {
     try Hotkey "$*LButton", "Off"
     pointPick := 0
     SetInfo("Punkt setzen abgebrochen")
-}
-
-PtScreen(sl, pt, &sx, &sy) {
-    sx := Integer(pt["x"])
-    sy := Integer(pt["y"])
-    if sl.hwnd && WinExist("ahk_id " sl.hwnd) {
-        buf := Buffer(8, 0)
-        DllCall("ClientToScreen", "Ptr", sl.hwnd, "Ptr", buf)
-        sx += NumGet(buf, 0, "Int")
-        sy += NumGet(buf, 4, "Int")
-    }
-}
-
-PointLoop(sl) {
-    global totalClicks
-    n := 0
-    while sl.running {
-        anyPt := false
-        for i, pt in sl.pts {
-            if !sl.running
-                break
-            if !PtValid(pt)
-                continue
-            anyPt := true
-            PauseGate(sl)
-            if !sl.running
-                break
-            sl.curStep := i
-            PtScreen(sl, pt, &sx, &sy)
-            cnt := Max(Num(pt["cnt"], 1), 1)
-            btn := pt["btn"] = "Rechts" ? "Right" : pt["btn"] = "Mitte" ? "Middle" : "Left"
-            Loop cnt {
-                if !sl.running
-                    break
-                totalClicks++
-                swap := SwapOn(sl)
-                if swap
-                    SwapBegin(sl)
-                MouseSend(sl, btn, "tap", sx, sy)
-                if swap
-                    SwapEnd(sl)
-                WaitMs(sl, 30)
-            }
-            d := NumF(pt["delay"], 0) * (pt["unit"] = "sec" ? 1000 : 1)
-            WaitMs(sl, Max(d, 10))
-        }
-        n++
-        rounds := Num(sl.ptRounds, 0)
-        if rounds > 0 && n >= rounds
-            break
-        if !anyPt
-            WaitMs(sl, 100)
-    }
-    TaskDone(sl)
 }
 
 PtShowToggle(*) {
@@ -4184,6 +4027,9 @@ MultiUpdate() {
             if IsPaused(sl) {
                 st := "p"
                 txt := "Pausiert"
+            } else if sl.note != "" {
+                st := "p"
+                txt := "Wartet"
             } else {
                 st := "r"
                 txt := sl.steps.Length ? "Läuft " sl.curStep "/" sl.steps.Length : "Läuft"
@@ -4226,8 +4072,7 @@ ToggleSlotActive(i, *) {
 }
 
 MultiWin(i, idx) {
-    slots[i].hwnd := (idx > 1 && idx <= winList.Length) ? winList[idx] : 0
-    slots[i].msgHwnd := 0
+    BindWin(slots[i], (idx > 1 && idx <= winList.Length) ? winList[idx] : 0)
     if slots[i].hwnd
         EnsureBgMode()
     MultiRefresh()
@@ -4505,7 +4350,7 @@ OnWheel(wParam, lParam, msg, hwnd) {
     DllCall("GetCursorPos", "Ptr", pt)
     DllCall("ScreenToClient", "Ptr", g.Hwnd, "Ptr", pt)
     cy := NumGet(pt, 4, "Int") / (A_ScreenDPI / 96)
-    if cy < 96 || cy > 96 + 190 + (visRows - 3) * 44
+    if cy < 56 || cy > 56 + 190 + (visRows - 3) * 44
         return
     d := (wParam >> 16) & 0xFFFF
     if d > 0x7FFF
@@ -4587,7 +4432,8 @@ RenameWindowEntry(idx) {
     nn := Trim(r.Value)
     if nn = ""
         return
-    winAlias[hw] := SubStr(nn, 1, 30)
+    if !OwApply(hw, nn)
+        winAlias[hw] := SubStr(nn, 1, 30)
     RefreshWindows()
 }
 
@@ -4597,7 +4443,10 @@ ResetWindowEntry(idx) {
     hw := winList[idx]
     if winAlias.Has(hw)
         winAlias.Delete(hw)
+    if owTitles.Has(hw)
+        OwSetText(hw, owTitles.Delete(hw).orig)
     RefreshWindows()
+    SaveSession()
 }
 
 PickWindowFor(i) {
@@ -4613,8 +4462,7 @@ PickWindowFor(i) {
         return
     }
     sl := slots[i]
-    sl.hwnd := win
-    sl.msgHwnd := (ctl && ctl != win) ? ctl : win
+    BindWin(sl, win, (ctl && ctl != win) ? ctl : win)
     EnsureBgMode()
     RefreshWindows()
     SetInfo(sl.name " gebunden: Fenster 0x" Format("{:X}", win) ", Element 0x" Format("{:X}", sl.msgHwnd))
@@ -4676,8 +4524,7 @@ AutoAssign(force := false) {
             k++
         if k > wins.Length
             break
-        sl.hwnd := wins[k]
-        sl.msgHwnd := 0
+        BindWin(sl, wins[k])
         used[wins[k]] := 1
         changed++
         k++
@@ -4724,14 +4571,19 @@ EnsureBgMode() {
 }
 
 ; ============================================================================
-; Eingaben senden (normal / Hintergrund / kurz aktivieren)
+; Eingaben senden (normal / kurz aktivieren) – Hintergrund siehe Klasse BgIn
 ; ============================================================================
+BgMode() {
+    return sel["inmode"] = "Hintergrund"
+}
+
+; läuft diese Instanz gerade im Hintergrund? (beim Start festgelegt, gilt für den ganzen Lauf)
 BgOn(sl) {
-    return sl.hwnd && sel["inmode"] = "Hintergrund" && WinExist("ahk_id " sl.hwnd)
+    return sl.bg
 }
 
 SwapOn(sl) {
-    return sl.hwnd && sel["inmode"] = "Kurz aktivieren" && WinExist("ahk_id " sl.hwnd)
+    return !BgOn(sl) && sl.hwnd && sel["inmode"] = "Kurz aktivieren" && WinExist("ahk_id " sl.hwnd)
 }
 
 SwapBegin(sl) {
@@ -4764,128 +4616,1085 @@ ForceActivate(hwnd) {
     }
 }
 
+; Nur für Normal und Kurz aktivieren. Im Hintergrund wird hier nie etwas gesendet.
 KeySend(sl, key, mode) {
-    if BgOn(sl) {
-        BgKey(sl, key, mode)
+    if BgOn(sl)
         return
-    }
     spec := mode = "tap" ? "{" key "}" : "{" key " " mode "}"
     Send spec
 }
 
 MouseSend(sl, btn, mode, x := "", y := "") {
-    if BgOn(sl) {
-        BgMouse(sl, btn, mode, x, y)
+    if BgOn(sl)
         return
-    }
     if x != ""
         MouseMove x, y, 0
     suffix := mode = "down" ? " Down" : mode = "up" ? " Up" : ""
     Click btn suffix
 }
 
-FakeFocus(h) {
-    DllCall("PostMessage", "Ptr", h, "UInt", 0x86, "Ptr", 1, "Ptr", 0)   ; WM_NCACTIVATE
-    DllCall("PostMessage", "Ptr", h, "UInt", 0x06, "Ptr", 1, "Ptr", 0)   ; WM_ACTIVATE
-    DllCall("PostMessage", "Ptr", h, "UInt", 0x07, "Ptr", 0, "Ptr", 0)   ; WM_SETFOCUS
-}
-
 TargetHwnd(sl) {
-    if sel["msgtarget"] = "Element" && sl.msgHwnd && DllCall("IsWindow", "Ptr", sl.msgHwnd)
+    if sel["msgtarget"] = "Element" && sl.msgHwnd && sl.msgHwnd != sl.hwnd && DllCall("IsWindow", "Ptr", sl.msgHwnd)
         return sl.msgHwnd
     return sl.hwnd
 }
 
-BgMsg(h, msg, w, l) {
-    if sel["msgsend"] = "Send" {
-        res := 0
-        DllCall("SendMessageTimeout", "Ptr", h, "UInt", msg, "Ptr", w, "Ptr", l, "UInt", 2, "UInt", 500, "UPtr*", &res)
-    } else
-        DllCall("PostMessage", "Ptr", h, "UInt", msg, "Ptr", w, "Ptr", l)
-}
+; ============================================================================
+; Hintergrund: Eingaben nur als Fensternachrichten. Die echte Maus und Tastatur werden nie benutzt.
+; Wie bei der Erweckung: erst hinfahren, warten, dann klicken; Koordinaten gelten im Fenster.
+; ============================================================================
+class BgIn {
+    static Wins := Map()
+    static GAP := 35                ; so lange bleibt eine Taste mindestens oben (ein Bild bei 30 Bildern/s)
+    static KeyCache := Map()
 
-BgKey(sl, key, mode) {
-    h := TargetHwnd(sl)
-    vk := GetKeyVK(key)
-    if !vk
-        return
-    sc := GetKeySC(key)
-    ext := RegExMatch(key, "i)^(Up|Down|Left|Right|Insert|Delete|Home|End|PgUp|PgDn|RCtrl|RAlt|NumpadDiv|NumpadEnter|RWin|LWin|AppsKey)$") ? 1 : 0
-    lpDown := 1 | (sc << 16) | (ext << 24)
-    lpUp := lpDown | 0xC0000000
-    ch := ""
-    if StrLen(key) = 1
-        ch := key
-    else if key = "Space"
-        ch := " "
-    FakeFocus(sl.hwnd)
-    if mode = "down" || mode = "tap" {
-        BgMsg(h, 0x100, vk, lpDown)
-        if ch != ""
-            BgMsg(h, 0x102, Ord(ch), lpDown)
+    ; Zustand je Fenster: gedachte Maus, wer gerade klickt, gedrückte Tasten
+    static Of(h) {
+        if !this.Wins.Has(h)
+            this.Wins[h] := {x: -1, y: -1, t: 0, owner: 0, mask: 0, tDown: 0, tUp: 0, woken: false,
+                             kDown: Map(), kUp: Map(), last: "", tRep: 0, alt: false}
+        return this.Wins[h]
     }
-    if mode = "tap"
-        Sleep Max(Num(edBgDelay.Value, 30), 1)
-    if mode = "up" || mode = "tap"
-        BgMsg(h, 0x101, vk, lpUp)
-}
 
-BgMouse(sl, btn, mode, x := "", y := "") {
-    if x = "" {
-        if sl.bgHas {
-            x := sl.bgX
-            y := sl.bgY
+    static HoldMs() => Max(Num(edBgDelay.Value, 50), 10)
+
+    ; überschreibbar für Tests
+    static Front() => DllCall("GetForegroundWindow", "ptr")
+    static RealMouse(&x, &y) {
+        pt := Buffer(8, 0)
+        DllCall("GetCursorPos", "ptr", pt)
+        x := NumGet(pt, 0, "int"), y := NumGet(pt, 4, "int")
+    }
+    static RootAt(x, y) {
+        h := DllCall("WindowFromPoint", "int64", (y << 32) | (x & 0xFFFFFFFF), "ptr")
+        return h ? DllCall("GetAncestor", "ptr", h, "uint", 2, "ptr") : 0
+    }
+
+    static Alive(sl) => sl.hwnd && DllCall("IsWindow", "ptr", sl.hwnd)
+    static Hung(sl) => DllCall("IsHungAppWindow", "ptr", sl.hwnd)
+
+    static Origin(h, &ox, &oy) {
+        pt := Buffer(8, 0)
+        DllCall("ClientToScreen", "ptr", h, "ptr", pt)
+        ox := NumGet(pt, 0, "int"), oy := NumGet(pt, 4, "int")
+    }
+
+    ; Lage der Innenfläche als Text ("" = nicht bekannt, z. B. minimiert)
+    static Org(h) {
+        if !h || !DllCall("IsWindow", "ptr", h) || DllCall("IsIconic", "ptr", h)
+            return ""
+        this.Origin(h, &ox, &oy)
+        return ox "," oy
+    }
+
+    ; Bildschirmpunkt -> Punkt im Fenster. org = Lage des Fensters, als der Punkt gesetzt wurde.
+    static ToClient(sl, x, y, org, &cx, &cy) {
+        if org = "" || !ParsePos(org, &ox, &oy)
+            this.Origin(sl.hwnd, &ox, &oy)
+        cx := x - ox, cy := y - oy
+    }
+
+    static Inside(sl, cx, cy) {
+        rc := Buffer(16, 0)
+        DllCall("GetClientRect", "ptr", sl.hwnd, "ptr", rc)
+        return cx >= 0 && cy >= 0 && cx < NumGet(rc, 8, "int") && cy < NumGet(rc, 12, "int")
+    }
+
+    ; Warum gerade nicht geklickt werden darf ("" = frei). Tasten betrifft das nicht.
+    static MouseBlocked(sl, cx := "", cy := "") {
+        if DllCall("IsIconic", "ptr", sl.hwnd)
+            return "Spiel ist minimiert – bitte wiederherstellen (darf verdeckt sein)"
+        if !sel["mguard"]
+            return ""
+        this.RealMouse(&x, &y)
+        if this.RootAt(x, y) != sl.hwnd
+            return ""
+        if cx != "" {
+            this.Origin(sl.hwnd, &ox, &oy)
+            if Abs(x - ox - cx) <= 4 && Abs(y - oy - cy) <= 4        ; Maus steht genau dort: stört nicht
+                return ""
+        }
+        return "Maus ist im Spiel – Klicks gehen weiter, sobald du sie wegnimmst"
+    }
+
+    ; ------------------------------------------------------------------ Nachrichten
+    static Post(sl, msg, wp, lp) {
+        h := TargetHwnd(sl)
+        if sel["msgsend"] = "Send" {
+            res := 0
+            ok := DllCall("SendMessageTimeout", "ptr", h, "uint", msg, "ptr", wp, "ptr", lp, "uint", 2, "uint", 500, "uptr*", &res)
         } else
-            MouseGetPos &x, &y
-    } else {
-        sl.bgX := x
-        sl.bgY := y
-        sl.bgHas := true
+            ok := DllCall("PostMessage", "ptr", h, "uint", msg, "ptr", wp, "ptr", lp)
+        if !ok && A_LastError = 5 {
+            sl.running := false
+            if sl.n = curSlot
+                StopClicking()
+            SetTimer(() => SetInfo(sl.name ": Windows lässt keine Eingaben in dieses Fenster zu – Vendetta als Administrator starten"), -150)
+        }
+        return ok
     }
-    h := TargetHwnd(sl)
-    pt := Buffer(8, 0)
-    DllCall("ClientToScreen", "Ptr", h, "Ptr", pt)
-    rx := x - NumGet(pt, 0, "Int")
-    ry := y - NumGet(pt, 4, "Int")
-    lp := ((ry & 0xFFFF) << 16) | (rx & 0xFFFF)
-    dn := 0x201
-    upm := 0x202
-    mk := 1
-    if btn = "Right" {
-        dn := 0x204
-        upm := 0x205
-        mk := 2
-    } else if btn = "Middle" {
-        dn := 0x207
-        upm := 0x208
-        mk := 16
-    }
-    FakeFocus(sl.hwnd)
-    BgMsg(h, 0x20, h, (0x200 << 16) | 1)          ; WM_SETCURSOR
-    BgMsg(h, 0x200, 0, lp)                         ; WM_MOUSEMOVE
-    if mode = "down" || mode = "tap" {
-        BgMsg(h, 0x21, sl.hwnd, (dn << 16) | 1)    ; WM_MOUSEACTIVATE
-        BgMsg(h, dn, mk, lp)
-    }
-    if mode = "tap"
-        Sleep Max(Num(edBgDelay.Value, 30), 1)
-    if mode = "up" || mode = "tap"
-        BgMsg(h, upm, 0, lp)
-}
 
-KeepActive() {
-    if !sel["keepact"] || sel["inmode"] != "Hintergrund"
-        return
-    for sl in slots {
-        if !sl.hwnd || !BgOn(sl)
-            continue
-        if sl.running || (clicking && sl.n = curSlot) {
-            FakeFocus(sl.hwnd)
-            h := TargetHwnd(sl)
-            if h != sl.hwnd
-                FakeFocus(h)
+    static LP(sl, cx, cy) {
+        h := TargetHwnd(sl)
+        if h != sl.hwnd {
+            pt := Buffer(8, 0)
+            NumPut("int", cx, "int", cy, pt)
+            DllCall("MapWindowPoints", "ptr", sl.hwnd, "ptr", h, "ptr", pt, "uint", 1)
+            cx := NumGet(pt, 0, "int"), cy := NumGet(pt, 4, "int")
+        }
+        return ((cy & 0xFFFF) << 16) | (cx & 0xFFFF)
+    }
+
+    static Move(sl, cx, cy) {
+        w := this.Of(sl.hwnd)
+        w.x := cx, w.y := cy, w.t := QPC()
+        this.Post(sl, 0x200, w.mask, this.LP(sl, cx, cy))
+    }
+
+    static Button(sl, btn, down, cx, cy) {
+        w := this.Of(sl.hwnd)
+        bit := btn = "Right" ? 2 : btn = "Middle" ? 16 : 1
+        msg := (btn = "Right" ? 0x204 : btn = "Middle" ? 0x207 : 0x201) + (down ? 0 : 1)
+        w.mask := down ? w.mask | bit : w.mask & ~bit
+        w.x := cx, w.y := cy, w.t := QPC()
+        if down
+            w.tDown := w.t
+        else
+            w.tUp := w.t
+        this.Post(sl, msg, w.mask, this.LP(sl, cx, cy))
+    }
+
+    static KeyInfo(key) {
+        if this.KeyCache.Has(key)
+            return this.KeyCache[key]
+        vk := GetKeyVK(key), sc := GetKeySC(key)
+        ext := (sc & 0x100) && vk != 0xA1 ? 1 : 0
+        gen := (vk = 0xA0 || vk = 0xA1) ? 0x10 : (vk = 0xA2 || vk = 0xA3) ? 0x11 : (vk = 0xA4 || vk = 0xA5) ? 0x12 : vk
+        return this.KeyCache[key] := {vk: gen, lp: 1 | ((sc & 0xFF) << 16) | (ext << 24), ch: StrLen(key) = 1 ? key : key = "Space" ? " " : ""}
+    }
+
+    static Key(sl, key, mode) {
+        k := this.KeyInfo(key), w := this.Of(sl.hwnd)
+        if !k.vk
+            return
+        isAlt := k.vk = 0x12
+        sys := isAlt || k.vk = 0x79 || w.alt
+        lp := k.lp | ((isAlt ? mode != "up" : w.alt) ? 0x20000000 : 0)
+        if mode = "up" {
+            if isAlt
+                w.alt := false
+            w.kUp[key] := QPC()
+            if w.kDown.Has(key)
+                w.kDown.Delete(key)
+            if w.last = key
+                w.last := ""
+            this.Post(sl, sys ? 0x105 : 0x101, k.vk, lp | 0xC0000000)
+            return
+        }
+        this.Post(sl, sys ? 0x104 : 0x100, k.vk, lp | (mode = "rep" ? 0x40000000 : 0))
+        if k.ch != "" && sel["msgsend"] = "Send" && !w.alt      ; bei Post erzeugt das Spiel das Zeichen selbst
+            this.Post(sl, 0x102, Ord(k.ch), lp)
+        if mode = "rep"
+            return
+        if isAlt
+            w.alt := true
+        w.kDown[key] := QPC(), w.last := key, w.tRep := QPC() + 500
+    }
+
+    ; darf jetzt eine Taste gedrückt werden? 0 = ja, sonst in so vielen ms nochmal fragen
+    static KeyReady(sl, key, gap) {
+        if this.Hung(sl)
+            return 100
+        if r := this.Wake(sl)
+            return r
+        w := this.Of(sl.hwnd)
+        rest := w.kUp.Has(key) ? gap - (QPC() - w.kUp[key]) : 0
+        return Max(rest, 0)
+    }
+
+    ; Viele Spiele nehmen Tasten nur an, wenn sie sich für aktiv halten. Einmal melden genügt – bei jeder
+    ; Taste melden (wie früher) lässt im Spiel gehaltene Tasten los.
+    static Wake(sl) {
+        if !sel["keepact"]
+            return 0
+        w := this.Of(sl.hwnd)
+        if this.Front() = sl.hwnd {
+            w.woken := false
+            return 0
+        }
+        if w.woken
+            return 0
+        w.woken := true
+        for m in [[0x86, 1], [0x06, 1], [0x07, 0]]
+            this.Post(sl, m[1], m[2], 0)
+        return 60
+    }
+
+    ; laufende Pflege: gehaltene Tasten wiederholen (wie eine echte Tastatur) und nach einem Fensterwechsel neu drücken
+    static Care(sl, now) {
+        if !this.Alive(sl)
+            return
+        w := this.Of(sl.hwnd)
+        if this.Front() = sl.hwnd
+            w.woken := false
+        else if !w.woken && sl.held.Count && sel["keepact"] {
+            this.Wake(sl)
+            for key in sl.held
+                this.Key(sl, key, "down")
+        }
+        if w.last != "" && now >= w.tRep && !this.Hung(sl) {
+            w.tRep := now + 35
+            this.Key(sl, w.last, "rep")
         }
     }
+
+    ; niemand benutzt das Fenster mehr: „aktiv“ zurücknehmen
+    static Rest(sl) {
+        if !sl.hwnd || !this.Wins.Has(sl.hwnd)
+            return
+        w := this.Wins[sl.hwnd]
+        if w.woken && this.Alive(sl) && this.Front() != sl.hwnd
+            for m in [0x06, 0x08, 0x86]
+                this.Post(sl, m, 0, 0)
+        this.Wins.Delete(sl.hwnd)
+    }
+}
+
+; ============================================================================
+; Takt und Aufgaben: jede Aufgabe macht kurze Handgriffe mit Wartezeit dahinter. Alle teilen sich einen Takt,
+; deshalb laufen mehrere Instanzen und Aufgaben (und die Erweckung) wirklich gleichzeitig.
+; ============================================================================
+class Takt {
+    static jobs := []
+    static on := false
+    static busy := false
+    static tCare := 0
+    static fn := ObjBindMethod(this, "Tick")
+
+    static Add(j) {
+        j.until := QPC()
+        j.due := j.until
+        this.jobs.Push(j)
+        if !this.on {
+            this.on := true
+            SetTimer(this.fn, 1)
+        }
+    }
+
+    static Uses(h) {
+        for j in this.jobs
+            if j.sl.hwnd = h
+                return true
+        return false
+    }
+
+    static Tick() {
+        if this.busy
+            return
+        Critical
+        this.busy := true
+        t0 := QPC()
+        Loop {
+            nextT := 1.0e12
+            i := 1
+            while i <= this.jobs.Length {
+                j := this.jobs[i]
+                t := QPC()
+                if j.due <= t {
+                    r := ""
+                    try r := j.Next(t)
+                    catch as err
+                        SetInfo(j.sl.name ": Fehler – " err.Message)
+                    if r = "" {
+                        this.jobs.RemoveAt(i)
+                        try j.Close()
+                        continue
+                    }
+                    j.due := QPC() + r
+                }
+                nextT := Min(nextT, j.due)
+                i++
+            }
+            t := QPC()
+            if t - this.tCare >= 30 {
+                this.tCare := t
+                for j in this.jobs
+                    if j.sl.bg && !j.pausedAt
+                        try BgIn.Care(j.sl, t)
+            }
+            rest := nextT - QPC()
+            if !this.jobs.Length || rest > 3 || QPC() - t0 > 8
+                break
+            if rest > 1.5
+                DllCall("Sleep", "uint", 1)
+        }
+        if !this.jobs.Length {
+            this.on := false
+            SetTimer(this.fn, 0)
+            BgIn.Wins.Clear()
+        }
+        this.busy := false
+    }
+}
+
+class BgJob {
+    __New(sl) {
+        this.sl := sl, this.q := [], this.until := 0, this.due := 0
+        this.extra := 0, this.debt := 0, this.pausedAt := 0, this.waited := 0
+        this.cx := 0, this.cy := 0, this.skip := false, this.swap := false
+        this.mHold := "", this.mGap := ""
+    }
+
+    Alive() => this.sl.running
+    Fill() => false
+    MinHold() => this.mHold = "" ? BgIn.HoldMs() : this.mHold
+    MinGap() => this.mGap = "" ? BgIn.GAP : this.mGap
+    Close() {
+        sl := this.sl
+        this.q := []
+        this.Unlock()
+        if this.swap {
+            this.swap := false
+            SwapEnd(sl)
+        }
+        this.Done()
+        if sl.bg && !Takt.Uses(sl.hwnd)
+            BgIn.Rest(sl)
+    }
+    Done() => TaskDone(this.sl)
+
+    ; f = Handgriff, w = Wartezeit danach, c = diese Wartezeit darf Verspätungen ausgleichen
+    Add(f, w := 0, c := false) => this.q.Push({f: f, w: w, c: c})
+    Do(name, args*) => ObjBindMethod(this, name, args*)
+
+    ; "" = fertig, sonst: in so vielen ms wieder fragen
+    Next(now) {
+        sl := this.sl
+        if !this.Alive()
+            return ""
+        if IsPaused(sl) {
+            if !this.pausedAt {
+                this.pausedAt := now
+                PauseHold(sl)
+            }
+            if sl.bg && !BgIn.Alive(sl) && now - sl.tRebind > 1000 {      ; Spiel neu gestartet: Fenster wiederfinden
+                sl.tRebind := now
+                if !IsObject(sl.others)
+                    sl.others := OpenWindows(sl)            ; schon offene Clients sind tabu, nur ein neu gestarteter zählt
+                if Rebind(sl, , sl.others)
+                    sl.others := ""
+            }
+            return 20
+        }
+        if this.pausedAt {
+            this.until += now - this.pausedAt
+            this.pausedAt := 0
+            PauseBack(sl)
+        }
+        if now < this.until - 0.3
+            return Min(this.until - now, 20)
+        if !this.q.Length && !this.Fill()
+            return ""
+        if !this.q.Length
+            return 10
+        m := this.q[1]
+        r := m.f.Call()
+        if IsNumber(r) && r > 0
+            return Min(r, 100)
+        this.q.RemoveAt(1)
+        w := m.w + this.extra
+        this.extra := 0
+        if m.c && this.debt > 0 {
+            cut := Min(this.debt, Max(w - 10, 0))
+            this.debt -= cut, w -= cut
+        }
+        this.until := QPC() + w
+        return Min(w, 20)
+    }
+
+    Late(ms) {
+        this.debt := Min(this.debt + ms, 250)
+        return ms
+    }
+
+    Note(txt) {
+        sl := this.sl
+        if sl.note = txt
+            return
+        sl.note := txt
+        if txt != ""
+            SetInfo(sl.name ": ⏸ " txt)
+        else if clicking
+            SetInfo("Clicker läuft im Hintergrund - Stop mit " edClickKey.Value)
+        else
+            SetInfo("Läuft im Hintergrund - Stop mit " edRunKey.Value)
+    }
+
+    Count(isKey) {
+        global totalKeys, totalClicks
+        if isKey
+            totalKeys++
+        else
+            totalClicks++
+    }
+
+    ; ------------------------------------------------------------------ Tasten
+    ; halves = auch ohne Haltezeit getrennt drücken und loslassen (Makro-Schritte)
+    Key(key, hold, after, halves := false) {
+        sw := SwapOn(this.sl)
+        if sw
+            this.Add(this.Do("SwapIn"))
+        if hold > 0 || halves || this.sl.bg {
+            this.Add(this.Do("KeyDn", key), this.sl.bg ? Max(hold, BgIn.HoldMs()) : hold)
+            this.Add(this.Do("KeyUp", key), sw ? 0 : after, true)
+        } else
+            this.Add(this.Do("KeyTap", key), sw ? 0 : after)
+        if sw
+            this.Add(this.Do("SwapOut"), after)
+    }
+
+    KeyDn(key) {
+        sl := this.sl
+        if sl.bg {
+            if r := BgIn.KeyReady(sl, key, this.MinGap())
+                return this.Late(r)
+            BgIn.Key(sl, key, "down")
+        } else
+            KeySend(sl, key, "down")
+        sl.held[key] := 1
+        this.Count(true)
+    }
+
+    KeyUp(key, force := false) {
+        sl := this.sl
+        if sl.bg {
+            w := BgIn.Of(sl.hwnd)
+            if !w.kDown.Has(key) {
+                if sl.held.Has(key)
+                    sl.held.Delete(key)
+                return
+            }
+            rest := this.MinHold() - (QPC() - w.kDown[key])
+            if rest > 1
+                return this.Late(rest)
+            BgIn.Key(sl, key, "up")
+        } else if force || sl.held.Has(key)
+            KeySend(sl, key, "up")
+        if sl.held.Has(key)
+            sl.held.Delete(key)
+    }
+
+    KeyTap(key) {
+        KeySend(this.sl, key, "tap")
+        this.Count(true)
+    }
+
+    ; ------------------------------------------------------------------ Maus
+    ; pos = {x, y, org} (Bildschirm) oder {x, y, client: true} (im Fenster); x = "" -> aktuelle Stelle
+    Mouse(btn, pos, hold, after, halves := false) {
+        sl := this.sl
+        if sl.bg {
+            this.Add(this.Do("Aim", pos))
+            this.Add(this.Do("BtnDn", btn), Max(hold, BgIn.HoldMs()))
+            this.Add(this.Do("BtnUp", btn), after, true)
+            return
+        }
+        sw := SwapOn(sl)
+        if sw
+            this.Add(this.Do("SwapIn"))
+        if hold > 0 || halves {
+            this.Add(this.Do("RealBtn", btn, "down", pos), hold)
+            this.Add(this.Do("RealBtn", btn, "up", pos), sw ? 0 : after)
+        } else
+            this.Add(this.Do("RealBtn", btn, "tap", pos), sw ? 0 : after)
+        if sw
+            this.Add(this.Do("SwapOut"), after)
+    }
+
+    RealBtn(btn, mode, pos) {
+        sl := this.sl
+        if mode = "up" && !sl.heldM.Has(btn)
+            return
+        x := pos.x, y := pos.y
+        if pos.HasOwnProp("client") && sl.hwnd && WinExist("ahk_id " sl.hwnd) {
+            BgIn.Origin(sl.hwnd, &ox, &oy)
+            x += ox, y += oy
+        }
+        MouseSend(sl, btn, mode, x, y)
+        if mode != "up"
+            this.Count(false)
+        if mode = "down"
+            sl.heldM[btn] := 1
+        else if mode = "up"
+            sl.heldM.Delete(btn)
+    }
+
+    RealMove(pos) {
+        MouseMove pos.x, pos.y, 0
+    }
+
+    Lock() {
+        w := BgIn.Of(this.sl.hwnd)
+        if w.owner && w.owner != this
+            return false
+        w.owner := this
+        return true
+    }
+
+    Unlock() {
+        for , w in BgIn.Wins
+            if w.owner = this
+                w.owner := 0
+    }
+
+    ; Ziel im Fenster bestimmen. false = liegt außerhalb
+    Find(pos) {
+        sl := this.sl, w := BgIn.Of(sl.hwnd)
+        if pos.x = "" {
+            if w.x >= 0
+                cx := w.x, cy := w.y
+            else {
+                BgIn.RealMouse(&x, &y)
+                BgIn.ToClient(sl, x, y, "", &cx, &cy)
+            }
+        } else if pos.HasOwnProp("client")
+            cx := pos.x, cy := pos.y
+        else
+            BgIn.ToClient(sl, pos.x, pos.y, pos.org, &cx, &cy)
+        this.cx := cx, this.cy := cy
+        return BgIn.Inside(sl, cx, cy)
+    }
+
+    ; hinfahren: erst daneben, dann aufs Ziel, dazwischen jeweils warten (das Spiel merkt die Stelle erst im nächsten Bild)
+    Aim(pos) {
+        sl := this.sl
+        if !this.Lock()
+            return 5
+        if BgIn.Hung(sl)
+            return 100
+        if DllCall("IsIconic", "ptr", sl.hwnd)
+            b := BgIn.MouseBlocked(sl)
+        else {
+            this.skip := !this.Find(pos)
+            if this.skip {
+                SetInfo(sl.name ": Punkt " this.cx "," this.cy " liegt nicht im Spielfenster – übersprungen")
+                this.Unlock()
+                return
+            }
+            b := BgIn.MouseBlocked(sl, this.cx, this.cy)
+        }
+        if b != "" {
+            this.Note(b)
+            this.waited := 1
+            return 100
+        }
+        this.Note("")
+        w := BgIn.Of(sl.hwnd)
+        if w.x = this.cx && w.y = this.cy && QPC() - w.t < 1500 && !this.waited {
+            BgIn.Move(sl, this.cx, this.cy)
+            return
+        }
+        this.waited := 0
+        BgIn.Move(sl, Max(this.cx - 8, 0), this.cy + (this.cy > 3 ? -3 : 3))
+        this.q.InsertAt(2, {f: this.Do("Aim2"), w: 45, c: false})
+        this.extra := this.Late(35)
+        this.Late(45)
+    }
+
+    Aim2() {
+        BgIn.Move(this.sl, this.cx, this.cy)
+    }
+
+    BtnDn(btn) {
+        sl := this.sl
+        if this.skip
+            return
+        b := BgIn.MouseBlocked(sl, this.cx, this.cy)
+        if b != "" {
+            this.Note(b)
+            this.waited := 1
+            return 100
+        }
+        if this.waited {                       ; Maus war dazwischen im Spiel: neu hinfahren
+            this.Note("")
+            if this.waited = 1 {
+                this.waited := 2
+                BgIn.Move(sl, Max(this.cx - 8, 0), this.cy + (this.cy > 3 ? -3 : 3))
+                return 35
+            }
+            this.waited := 0
+            BgIn.Move(sl, this.cx, this.cy)
+            return 45
+        }
+        w := BgIn.Of(sl.hwnd)
+        rest := this.MinGap() - (QPC() - w.tUp)
+        if rest > 1
+            return this.Late(rest)
+        BgIn.Button(sl, btn, true, this.cx, this.cy)
+        sl.heldM[btn] := 1
+        this.Count(false)
+    }
+
+    BtnUp(btn, pos := "") {
+        sl := this.sl
+        if !sl.heldM.Has(btn) {
+            this.Unlock()
+            return
+        }
+        w := BgIn.Of(sl.hwnd)
+        rest := this.MinHold() - (QPC() - w.tDown)
+        if rest > 1
+            return this.Late(rest)
+        if IsObject(pos) && pos.x != "" && this.Find(pos) && (this.cx != w.x || this.cy != w.y) {
+            BgIn.Move(sl, (w.x + this.cx) // 2, (w.y + this.cy) // 2)       ; gezogen: Weg zeigen, dann loslassen
+            BgIn.Move(sl, this.cx, this.cy)
+            return this.Late(35)
+        }
+        BgIn.Button(sl, btn, false, w.x, w.y)
+        sl.heldM.Delete(btn)
+        if !w.mask
+            this.Unlock()
+    }
+
+    BgMove(pos) {
+        sl := this.sl, w := BgIn.Of(sl.hwnd)
+        if (w.owner && w.owner != this) || DllCall("IsIconic", "ptr", sl.hwnd)
+            return
+        if this.Find(pos) && BgIn.MouseBlocked(sl, this.cx, this.cy) = ""
+            BgIn.Move(sl, this.cx, this.cy)
+    }
+
+    ; ------------------------------------------------------------------ Kurz aktivieren
+    SwapIn() {
+        if swapBusy
+            return 5
+        this.swap := true
+        SwapBegin(this.sl)
+    }
+
+    SwapOut() {
+        if this.swap {
+            this.swap := false
+            SwapEnd(this.sl)
+        }
+    }
+}
+
+; Makro: Schritte der Reihe nach
+class MacroJob extends BgJob {
+    i := 0
+    n := 0
+    loops := Num(edLoops.Value, 0)
+    Fill() {
+        sl := this.sl
+        this.i++
+        if this.i > sl.steps.Length {
+            this.n++
+            if !sl.steps.Length || (this.loops > 0 && this.n >= this.loops)
+                return false
+            this.i := 1
+        }
+        st := sl.steps[this.i]
+        sl.curStep := this.i, sl.curDelay := st["delay"]
+        t := st["type"], d := st["detail"], h := st["hold"], after := st["delay"]
+        org := st.Has("org") ? st["org"] : ""
+        sw := SwapOn(sl)
+        switch t {
+            case "Taste":
+                if d != ""
+                    this.Key(d, h, after, true)
+                else
+                    this.Add(() => "", after)
+            case "Linksklick", "Rechtsklick", "Mittelklick":
+                ParsePos(d, &x, &y)
+                this.Mouse(t = "Linksklick" ? "Left" : t = "Rechtsklick" ? "Right" : "Middle", {x: x, y: y, org: org}, h, after, true)
+            case "Mausbewegung":
+                if ParsePos(d, &x, &y)
+                    this.Add(this.Do(sl.bg ? "BgMove" : "RealMove", {x: x, y: y, org: org}), after)
+                else
+                    this.Add(() => "", after)
+            case "Taste runter", "Taste hoch":
+                if d = "" {
+                    this.Add(() => "", after)
+                    return true
+                }
+                if sw
+                    this.Add(this.Do("SwapIn"))
+                this.Add(t = "Taste runter" ? this.Do("KeyDn", d) : this.Do("KeyUp", d, true), sw ? 0 : after, t = "Taste hoch")
+                if sw
+                    this.Add(this.Do("SwapOut"), after)
+            case "Maus runter", "Maus hoch":
+                p := StrSplit(d, " ", , 2)
+                btn := p.Length >= 1 && p[1] != "" ? p[1] : "Left"
+                x := "", y := ""
+                if p.Length >= 2
+                    ParsePos(p[2], &x, &y)
+                pos := {x: x, y: y, org: org}
+                if sl.bg {
+                    if t = "Maus runter" {
+                        this.Add(this.Do("Aim", pos))
+                        this.Add(this.Do("BtnDn", btn), after)
+                    } else
+                        this.Add(this.Do("BtnUp", btn, pos), after, true)
+                } else {
+                    if sw
+                        this.Add(this.Do("SwapIn"))
+                    this.Add(this.Do("RealHalf", btn, t = "Maus runter" ? "down" : "up", pos), sw ? 0 : after)
+                    if sw
+                        this.Add(this.Do("SwapOut"), after)
+                }
+            default:
+                this.Add(() => "", after)
+        }
+        return true
+    }
+    RealHalf(btn, mode, pos) {
+        sl := this.sl
+        MouseSend(sl, btn, mode, pos.x, pos.y)
+        if mode = "down" {
+            sl.heldM[btn] := 1
+            this.Count(false)
+        } else if sl.heldM.Has(btn)
+            sl.heldM.Delete(btn)
+    }
+}
+
+; Tasten-Reihe: „∞“-Tasten bleiben gedrückt, der Rest läuft der Reihe nach
+class SeqJob extends BgJob {
+    i := 0
+    n := 0
+    any := false
+    begun := false
+    Fill() {
+        sl := this.sl
+        if !this.begun {
+            this.begun := true
+            for r in sl.rows
+                if r["key"] != "" && r["forever"]
+                    this.Add(this.Do("KeyDn", r["key"]))
+            if this.q.Length
+                return true
+        }
+        Loop {
+            this.i++
+            if this.i > sl.rows.Length {
+                this.n++
+                rounds := Num(sl.rounds, 0)
+                if rounds > 0 && this.n >= rounds
+                    return false
+                this.i := 0
+                if !this.any {
+                    this.Add(() => "", 100)
+                    return true
+                }
+                this.any := false
+                continue
+            }
+            r := sl.rows[this.i]
+            if r["key"] = "" || r["forever"]
+                continue
+            this.any := true
+            sl.curStep := this.i
+            this.Key(r["key"], NumF(r["hold"], 0), Max(NumF(r["delay"], 0) * (r["unit"] = "sec" ? 1000 : 1), 10))
+            return true
+        }
+    }
+}
+
+class SingleJob extends BgJob {
+    Fill() {
+        sl := this.sl, key := Trim(sl.sglKey), d := Max(NumF(sl.sglDelay, 500), 10)
+        if key != ""
+            this.Key(key, 0, d)
+        else
+            this.Add(() => "", d)
+        return true
+    }
+}
+
+; Klickpunkte der Reihe nach
+class PointJob extends BgJob {
+    i := 0
+    n := 0
+    any := false
+    Fill() {
+        sl := this.sl
+        Loop {
+            this.i++
+            if this.i > sl.pts.Length {
+                this.n++
+                rounds := Num(sl.ptRounds, 0)
+                if rounds > 0 && this.n >= rounds
+                    return false
+                this.i := 0
+                if !this.any {
+                    this.Add(() => "", 100)
+                    return true
+                }
+                this.any := false
+                continue
+            }
+            pt := sl.pts[this.i]
+            if !PtValid(pt)
+                continue
+            this.any := true
+            sl.curStep := this.i
+            cnt := Max(Num(pt["cnt"], 1), 1)
+            btn := pt["btn"] = "Rechts" ? "Right" : pt["btn"] = "Mitte" ? "Middle" : "Left"
+            d := Max(NumF(pt["delay"], 0) * (pt["unit"] = "sec" ? 1000 : 1), 10)
+            Loop cnt
+                this.Mouse(btn, {x: Integer(pt["x"]), y: Integer(pt["y"]), client: true}, 0, A_Index = cnt ? 30 + d : 30)
+            return true
+        }
+    }
+}
+
+; Auto-Clicker im Hintergrund
+class ClickJob extends BgJob {
+    Alive() => clicking
+    Done() {
+        sl := this.sl
+        ReleaseAll(sl)
+        StopClicking()
+        sl.note := ""
+        StopTypePoll()
+        SetColor(btnClick, CACC)
+        SetInfo("Bereit")
+    }
+    Fill() {
+        iv := sel["unl"] ? 40 : IntervalMs()
+        if sel["var"] && !sel["unl"]
+            iv := iv * (1 + Random(-20, 20) / 100)
+        hold := Max(Min(Max(Num(edCHold.Value, 5), BgIn.HoldMs()), iv - 20), 20)
+        after := Max(iv - hold, 20)
+        this.mHold := Min(hold, BgIn.HoldMs()), this.mGap := Min(after, BgIn.GAP)
+        if this.act = "Taste" {
+            this.Add(this.Do("KeyDn", this.keyName), hold)
+            this.Add(this.Do("KeyUp", this.keyName), after, true)
+        } else {
+            this.Add(this.Do("Aim", this.pos))
+            this.Add(this.Do("BtnDn", this.btn), hold)
+            this.Add(this.Do("BtnUp", this.btn), after, true)
+        }
+        return true
+    }
+    Count(isKey) {
+        global clickCount, totalKeys, totalClicks
+        clickCount++
+        if isKey
+            totalKeys++
+        else
+            totalClicks++
+    }
+}
+
+StopClicking() {
+    global clicking
+    clicking := false
+}
+
+; Beim Pausieren alles loslassen und merken, danach wieder drücken
+PauseHold(sl) {
+    if IsObject(sl.hold)
+        return
+    keys := [], btns := []
+    for k in sl.held
+        keys.Push(k)
+    for b in sl.heldM
+        btns.Push(b)
+    ReleaseAll(sl)
+    sl.hold := {keys: keys, btns: btns, hwnd: sl.hwnd}
+    SetInfo(sl.name " pausiert - " PauseReason(sl) " …")
+}
+
+PauseBack(sl) {
+    if !IsObject(sl.hold)
+        return
+    h := sl.hold
+    sl.hold := ""
+    if clicking
+        SetInfo("Clicker läuft" (sl.bg ? " im Hintergrund" : "") " - Stop mit " edClickKey.Value)
+    sw := SwapOn(sl) && (h.keys.Length || h.btns.Length)
+    if sw
+        SwapBegin(sl)
+    for k in h.keys {
+        if sl.bg {
+            BgIn.Wake(sl)
+            BgIn.Key(sl, k, "down")
+        } else
+            KeySend(sl, k, "down")
+        sl.held[k] := 1
+    }
+    if !sl.bg || h.hwnd = sl.hwnd
+        for b in h.btns {
+            if sl.bg
+                BgIn.Button(sl, b, true, BgIn.Of(sl.hwnd).x, BgIn.Of(sl.hwnd).y)
+            else
+                MouseSend(sl, b, "down")
+            sl.heldM[b] := 1
+        }
+    if sw
+        SwapEnd(sl)
+}
+
+; ============================================================================
+; Hintergrund: Spielfenster merken und wiederfinden
+; ============================================================================
+BindWin(sl, hwnd, msgHwnd := 0) {
+    if sl.hwnd && sl.hwnd != hwnd && !sl.running && BgIn.Wins.Has(sl.hwnd)
+        BgIn.Wins.Delete(sl.hwnd)
+    sl.hwnd := hwnd
+    sl.msgHwnd := msgHwnd
+    sl.sig := ""
+    if hwnd
+        try sl.sig := OwFlat(WinGetProcessName("ahk_id " hwnd) "|" WinGetClass("ahk_id " hwnd) "|" OwStable(WinGetTitle("ahk_id " hwnd)))
+    SaveSession()
+}
+
+; sichtbare fremde Fenster, die zu Programm und/oder Klasse passen und keiner anderen Instanz gehören
+FreeWindows(sl, exe, cls) {
+    out := []
+    for hwnd in WinGetList() {
+        try {
+            if hwnd = g.Hwnd || Erweckung.IsOwnWindow(hwnd) || ErwBg.Cloaked(hwnd) || WinGetExStyle(hwnd) & 0xA0
+                continue
+            if (exe != "" && StrLower(WinGetProcessName(hwnd)) != StrLower(exe)) || (cls != "" && WinGetClass(hwnd) != cls)
+                continue
+            used := false
+            for sx in slots
+                used := used || (sx != sl && sx.hwnd = hwnd)
+            if !used
+                out.Push(hwnd)
+        }
+    }
+    return out
+}
+
+; alle gerade offenen Fenster dieses Spiels
+OpenWindows(sl) {
+    p := StrSplit(sl.sig, "|", , 3), m := Map()
+    if p.Length >= 3
+        for h in FreeWindows(sl, p[1], p[2])
+            m[h] := 1
+    return m
+}
+
+; das gemerkte Spielfenster nach einem Neustart wiederfinden (nur wenn es eindeutig ist)
+Rebind(sl, &count := 0, skip := "") {
+    count := 0
+    p := StrSplit(sl.sig, "|", , 3)
+    if p.Length < 3
+        return false
+    list := []
+    for h in FreeWindows(sl, p[1], p[2])
+        if !IsObject(skip) || !skip.Has(h)
+            list.Push(h)
+    if list.Length > 1 {
+        same := []
+        for h in list
+            try if OwStable(WinGetTitle(h)) = OwStable(p[3])
+                same.Push(h)
+        if same.Length
+            list := same
+    }
+    count := list.Length
+    if count != 1
+        return false
+    BindWin(sl, list[1])
+    return true
+}
+
+; "" = Instanz hat ein Spielfenster, sonst der Grund
+BgReady(sl) {
+    if BgIn.Alive(sl)
+        return ""
+    if Rebind(sl, &n)
+        return ""
+    if !n && sl.sig = "" {
+        exe := Trim(edGameExe.Value), cls := ""
+        if exe = "" {
+            f := StrSplit(Erweckung.Ini("Punkte", "Fenster"), ",")      ; von der Erweckung bekannt
+            cls := f.Length >= 5 ? f[5] : ""
+        }
+        if exe != "" || cls != "" {
+            list := FreeWindows(sl, exe, cls)
+            n := list.Length
+            if n = 1 {
+                BindWin(sl, list[1])
+                return ""
+            }
+        }
+    }
+    if n > 1
+        return sl.name ": " n " Spielfenster passen – bitte oben rechts über „Fenster“ auswählen"
+    return sl.name ": kein Spielfenster – oben rechts über „Fenster“ auswählen (oder „Hintergrund“ ausschalten)"
+}
+
+BgToggle(*) {
+    if AnyRunning() || clicking {
+        SetInfo("Erst stoppen, dann umschalten")
+        return
+    }
+    if BgMode() {
+        ChoiceClick("inmode", "Normal")
+        SetInfo("Hintergrund aus: Vendetta benutzt die echte Maus und Tastatur")
+    } else {
+        ChoiceClick("inmode", "Hintergrund")
+        why := BgReady(SelSlot())
+        SetInfo(why = "" ? "Hintergrund an: " ShortText(BgName(SelSlot()), 40) " – Maus und Tastatur bleiben frei" : why)
+    }
+    SaveSession()
+    MultiRefresh()
+    BgUi()
+}
+
+BgName(sl) {
+    if !BgIn.Alive(sl)
+        return ""
+    if owTitles.Has(sl.hwnd)
+        return owTitles[sl.hwnd].name
+    if winAlias.Has(sl.hwnd)
+        return winAlias[sl.hwnd]
+    t := OwText(sl.hwnd)
+    if t = ""
+        try t := WinGetProcessName("ahk_id " sl.hwnd)
+    return t
+}
+
+BgUi() {
+    static last := ""
+    st := !BgMode() ? 0 : BgName(SelSlot()) != "" ? 1 : 2
+    if st = last
+        return
+    last := st
+    SetTxt(btnBg, (st ? "☑" : "☐") " Hintergrund")
+    SetColor(btnBg, st = 1 ? CSEL : st = 2 ? CRUNBG : CPANEL2, st = 2 ? CREDTXT : CTXT)
+}
+
+BgWinMenu(*) {
+    if SelSlot().running || clicking {
+        SetInfo("Erst stoppen, dann das Fenster wechseln")
+        return
+    }
+    RefreshWindows()
+    i := curSlot
+    m := Menu()
+    m.Add("Ins Spielfenster klicken …", (*) => SetTimer(PickWindowFor.Bind(i), -10))
+    m.Add()
+    for k, label in winItems
+        m.Add(label, MenuWinPicked.Bind(i, k))
+    try m.Check(winItems[WinIndexOf(slots[i].hwnd)])
+    m.Show()
+}
+
+; noch kein Fenster gebunden: das angeklickte nehmen, damit Punkte gleich im Fenster gelten
+BgBindUnder(sl, win) {
+    if !BgMode() || (sl.hwnd && WinExist("ahk_id " sl.hwnd)) || !win || Erweckung.IsOwnWindow(win)
+        return
+    try if WinGetClass("ahk_id " win) ~= "i)^(Progman|WorkerW|Shell_)"
+        return
+    BindWin(sl, win)
+    MultiRefresh()
 }
 
 ; ============================================================================
@@ -4925,18 +5734,30 @@ StartTypePoll() {
     enterPrev := GetKeyState("Enter", "P")
     RebuildSkip()
     SetTimer(PollTyping, 15)
-    SetTimer(KeepActive, 250)
 }
 
 StopTypePoll() {
     SetTimer(PollTyping, 0)
-    SetTimer(KeepActive, 0)
+}
+
+; Im Hintergrund zählt Tippen nur, wenn das Spielfenster einer laufenden Instanz vorne ist
+TypingCounts() {
+    if testUntil > A_TickCount
+        return true
+    for sl in slots
+        if (sl.running || (clicking && sl.n = curSlot)) && (!sl.bg || BgIn.Front() = sl.hwnd)
+            return true
+    return false
 }
 
 PollTyping() {
     global typeT, chatOn, enterPrev, lastTyped
     now := QPC()
     mode := sel["pmode"]
+    if !TypingCounts() {                  ; du schreibst woanders (Discord, Browser …): geht das Spiel nichts an
+        enterPrev := GetKeyState("Enter", "P") || GetKeyState("NumpadEnter", "P")
+        return
+    }
     if mode != "Tippen" {
         e := GetKeyState("Enter", "P") || GetKeyState("NumpadEnter", "P")
         if e && !enterPrev {
@@ -4967,14 +5788,18 @@ PollTyping() {
 
 IsPaused(sl) {
     global chatOn
-    if sl.hwnd {
+    if !sl.running && !clicking {
+        ; nur „Erkennung testen“: Fenster spielt keine Rolle
+    } else if sl.bg {
+        if !BgIn.Alive(sl) || ErwUses(sl)
+            return true
+        if BgIn.Front() != sl.hwnd
+            return false   ; du arbeitest woanders: Makro laeuft im Hintergrund weiter
+    } else if sl.hwnd {
         if !WinExist("ahk_id " sl.hwnd)
             return true
-        mode := sel["inmode"]
-        if mode = "Normal" && !WinActive("ahk_id " sl.hwnd)
+        if sel["inmode"] != "Kurz aktivieren" && !WinActive("ahk_id " sl.hwnd)
             return true
-        if mode = "Hintergrund" && !WinActive("ahk_id " sl.hwnd)
-            return false   ; du arbeitest woanders: Makro laeuft im Hintergrund weiter
     }
     if !sel["apause"]
         return false
@@ -4990,42 +5815,37 @@ IsPaused(sl) {
     return QPC() - typeT < Num(edPauseMs.Value, 2000)
 }
 
+; die Erweckung rollt gerade im Hintergrund in genau diesem Fenster: nicht dazwischenklicken
+ErwUses(sl) {
+    E := Erweckung
+    if !E.Running || !sl.hwnd
+        return false
+    if IsObject(E.Dev)
+        return ErwHg.H = sl.hwnd
+    if E.GameHwnd && E.GameHwnd = sl.hwnd          ; normaler Modus: rollt mit der echten Maus in diesem Fenster
+        return true
+    return ErwHg.On() && ErwUsesClass(sl.hwnd)    ; Hintergrund: sucht noch sein Fenster
+}
+
+; Klasse des Fensters, in dem die Erweckung kalibriert wurde (einmal je Sekunde aus der .ini)
+ErwUsesClass(h) {
+    static cls := "", t := 0
+    if A_TickCount - t > 1000 {
+        t := A_TickCount, f := StrSplit(Erweckung.Ini("Punkte", "Fenster"), ",")
+        cls := f.Length >= 5 ? f[5] : ""
+    }
+    try return cls != "" && WinGetClass("ahk_id " h) = cls
+    return false
+}
+
 PauseReason(sl) {
     if sl.hwnd && !WinExist("ahk_id " sl.hwnd)
         return "Fenster nicht gefunden"
-    if sl.hwnd && sel["inmode"] = "Normal" && !WinActive("ahk_id " sl.hwnd)
-        return "Fenster nicht aktiv - Modus Hintergrund wählen"
+    if sl.bg && ErwUses(sl)
+        return "die Erweckung läuft in diesem Fenster"
+    if sl.hwnd && !sl.bg && sel["inmode"] != "Kurz aktivieren" && !WinActive("ahk_id " sl.hwnd)
+        return "Fenster nicht aktiv - „Hintergrund“ einschalten"
     return "du tippst"
-}
-
-PauseGate(sl) {
-    if !IsPaused(sl)
-        return
-    keys := []
-    btns := []
-    for k in sl.held
-        keys.Push(k)
-    for b in sl.heldM
-        btns.Push(b)
-    ReleaseAll(sl)
-    SetInfo(sl.name " pausiert - " PauseReason(sl) " …")
-    while sl.running && IsPaused(sl)
-        Sleep 20
-    if sl.running {
-        sw := SwapOn(sl) && (keys.Length || btns.Length)
-        if sw
-            SwapBegin(sl)
-        for k in keys {
-            KeySend(sl, k, "down")
-            sl.held[k] := 1
-        }
-        for b in btns {
-            MouseSend(sl, b, "down")
-            sl.heldM[b] := 1
-        }
-        if sw
-            SwapEnd(sl)
-    }
 }
 
 TestTyping(*) {
@@ -5100,6 +5920,7 @@ WritePreset(name) {
         out .= "t:" n "=" (sel[n] ? 1 : 0) "`n"
     for n, ctrl in PresetEdits()
         out .= "e:" n "=" ctrl.Value "`n"
+    out .= "o:pos=" fixOrg "`n"
     cs := SelSlot()
     out .= "seqon=" (cs.seqOn ? 1 : 0) "`n"
     out .= "sgl=" (cs.sglOn ? 1 : 0) "`t" cs.sglKey "`t" cs.sglDelay "`n"
@@ -5111,7 +5932,7 @@ WritePreset(name) {
     for qi, qr in cs.pts
         out .= "pt=" qi "`t" qr["x"] "`t" qr["y"] "`t" qr["delay"] "`t" qr["unit"] "`t" qr["cnt"] "`t" qr["btn"] "`n"
     for st in steps
-        out .= "step=" st["type"] "`t" st["detail"] "`t" st["hold"] "`t" st["delay"] "`n"
+        out .= "step=" st["type"] "`t" st["detail"] "`t" st["hold"] "`t" st["delay"] "`t" (st.Has("org") ? st["org"] : "") "`n"
     store[name] := out
     StoreSave()
 }
@@ -5120,10 +5941,10 @@ ProfileRename(*) {
     global curProfile
     old := SelProfileName()
     if old = "" || !store.Has(old) {
-        SetInfo("Erst ein Profil wählen")
+        SetInfo("Erst ein Preset wählen")
         return
     }
-    r := InputBox("Neuer Name für das Profil:", "Profil umbenennen", "w320 h130", old)
+    r := InputBox("Neuer Name für das Preset:", "Preset umbenennen", "w320 h130", old)
     if r.Result != "OK"
         return
     nn := CleanName(r.Value)
@@ -5154,6 +5975,7 @@ ProfileRename(*) {
 }
 
 LoadPreset(name, slotIdx := 0, onlyMacro := false, part := "all") {
+    global fixOrg
     if name = "" || !store.Has(name)
         return
     if slotIdx = 0
@@ -5167,6 +5989,8 @@ LoadPreset(name, slotIdx := 0, onlyMacro := false, part := "all") {
     oldRun := edRunKey.Value
     oldRec := edRecKey.Value
     edits := PresetEdits()
+    if !onlyMacro
+        fixOrg := ""
     newSteps := []
     rowsIn := Map()
     newSeqOn := false
@@ -5186,7 +6010,7 @@ LoadPreset(name, slotIdx := 0, onlyMacro := false, part := "all") {
         if k = "step" {
             p := StrSplit(v, "`t")
             if p.Length >= 4
-                newSteps.Push(Map("type", p[1], "detail", p[2], "hold", Num(p[3], 50), "delay", Num(p[4], 300)))
+                newSteps.Push(Map("type", p[1], "detail", p[2], "hold", Num(p[3], 50), "delay", Num(p[4], 300), "org", p.Length >= 5 ? p[5] : ""))
         } else if k = "row" {
             p := StrSplit(v, "`t")
             if p.Length >= 6 && IsInteger(p[1]) && p[1] >= 1 && p[1] <= 12
@@ -5212,6 +6036,8 @@ LoadPreset(name, slotIdx := 0, onlyMacro := false, part := "all") {
                 ptsIn[Integer(p[1])] := Map("x", p[2], "y", p[3], "delay", p[4], "unit", p[5], "cnt", p[6], "btn", p[7])
         } else if onlyMacro {
             continue
+        } else if k = "o:pos" {
+            fixOrg := v
         } else if SubStr(k, 1, 2) = "c:" {
             n := SubStr(k, 3)
             if groups.Has(n) && n != "inmode" && n != "msgsend" && n != "msgtarget" {
@@ -5294,7 +6120,7 @@ SaveSession() {
         return
     out := "env=slotcount`t" slots.Length "`n"
     for sl in slots
-        out .= "slot" sl.n "=" sl.name "`t" (sl.active ? 1 : 0) "`t" sl.preset "`t" sl.presetKeys "`t" sl.presetPts "`t" sl.startKey "`t" sl.stopKey "`t" sl.presetMacro "`n"
+        out .= "slot" sl.n "=" sl.name "`t" (sl.active ? 1 : 0) "`t" sl.preset "`t" sl.presetKeys "`t" sl.presetPts "`t" sl.startKey "`t" sl.stopKey "`t" sl.presetMacro "`t" sl.sig "`n"
     out .= "env=inmode`t" sel["inmode"] "`n"
     out .= "env=msgsend`t" sel["msgsend"] "`n"
     out .= "env=msgtarget`t" sel["msgtarget"] "`n"
@@ -5304,6 +6130,10 @@ SaveSession() {
     out .= "env=autowin`t" (sel["autowin"] ? 1 : 0) "`n"
     out .= "env=gameexe`t" edGameExe.Value "`n"
     out .= "env=bgdelay`t" edBgDelay.Value "`n"
+    out .= "env=mguard`t" (sel["mguard"] ? 1 : 0) "`n"
+    out .= "env=bgv`t2`n"
+    for h, t in owTitles
+        out .= "env=wtitle`t" h Chr(31) t.pid Chr(31) t.orig Chr(31) t.name "`n"
     if out != sessionTxt {
         sessionTxt := out
         StoreSave()
@@ -5315,6 +6145,7 @@ LoadSession() {
     if sessionTxt = ""
         return
     loadingSession := true
+    bgv := ""
     for line in StrSplit(sessionTxt, "`n", "`r") {
         if RegExMatch(line, "^env=(\w+)`t(.*)$", &e) {
             ek := e[1]
@@ -5327,6 +6158,18 @@ LoadSession() {
                     slots.Push(Slot(slots.Length + 1))
             } else if ek = "keepact"
                 SetToggle("keepact", ev = "1")
+            else if ek = "mguard"
+                SetToggle("mguard", ev = "1")
+            else if ek = "bgv"
+                bgv := ev
+            else if ek = "wtitle" {
+                wt := StrSplit(ev, Chr(31))       ; Spiel lief weiter, während Vendetta aus war: Titel behalten
+                if wt.Length = 4 && IsInteger(wt[1]) && IsInteger(wt[2]) && OwSame(Integer(wt[1]), Integer(wt[2])) {
+                    owTitles[Integer(wt[1])] := {name: wt[4], orig: wt[3], pid: Integer(wt[2])}
+                    winAlias[Integer(wt[1])] := SubStr(wt[4], 1, 30)
+                    SetTimer(OwKeep, 100)
+                }
+            }
             else if ek = "minimize"
                 SetToggle("minimize", ev = "1")
             else if ek = "profile"
@@ -5379,7 +6222,20 @@ LoadSession() {
                 LoadPreset(p[8], i, true, "macro")
         } else if p.Length >= 4 && p[4] != "" && store.Has(p[4])
             LoadPreset(p[4], i, true, "macro")     ; alte Sitzung: Makro hing am Tasten-Preset
+        if p.Length >= 9
+            sl.sig := p[9]
     }
+    if bgv = "" {
+        ; bis 1.6.3 hieß „Hintergrund“ ohne Fenster: echte Maus. Damit sich nichts unbemerkt ändert, beginnt der Schalter aus;
+        ; sobald ein Fenster gewählt wird, geht er von selbst an.
+        if BgMode()
+            ChoiceClick("inmode", "Normal")
+        if edBgDelay.Value = "30"
+            edBgDelay.Value := "50"
+    }
+    if BgMode()
+        for sl in slots
+            try Rebind(sl)
     loadingSession := false
 }
 
@@ -5599,10 +6455,10 @@ UpdateProfileField() {
             pick := k
     }
     lbPresets.Delete()
-    if items.Length
-        lbPresets.Add(items)
+    for it in items
+        lbPresets.Add(, it)
     if pick
-        lbPresets.Choose(pick)
+        lbPresets.Modify(pick, "Select Focus Vis")
     SetTxt(lbProfHint, (curProfile = "" ? "Kein Preset geladen" : "Geladen: " curProfile)
         . "   ·   gilt für die gewählte Instanz   ·   Doppelklick = laden")
 }
@@ -5610,7 +6466,7 @@ UpdateProfileField() {
 ; in der Liste markiertes Preset (sonst das geladene)
 SelProfileName() {
     if IsSet(lbPresets) && IsObject(lbPresets) {
-        i := lbPresets.Value
+        i := lbPresets.GetNext()
         if i && IsSet(profNames) && i <= profNames.Length
             return profNames[i]
     }
@@ -5625,23 +6481,6 @@ ProfileLoadSel(*) {
     }
     ProfilePicked(nm)
     SetInfo("Preset geladen: " nm)
-}
-
-ProfileMenu(*) {
-    m := Menu()
-    names := PresetNames()
-    if !names.Length {
-        m.Add("(noch keine Presets)", (*) => 0)
-        m.Disable("(noch keine Presets)")
-    }
-    for nm in names {
-        m.Add(nm, ProfilePicked.Bind(nm))
-        if nm = curProfile
-            m.Check(nm)
-    }
-    m.Add()
-    m.Add("＋ Aktuellen Stand als neues Preset …", ProfileSaveAs)
-    m.Show()
 }
 
 ProfilePicked(nm, *) {
@@ -5671,30 +6510,30 @@ ProfileSave(*) {
 }
 
 ProfileSaveAs(*) {
-    r := InputBox("Name für das neue Profil:", "Profil speichern", "w320 h130")
+    r := InputBox("Name für das neue Preset:", "Preset speichern", "w320 h130")
     if r.Result != "OK"
         return
     name := CleanName(r.Value)
     if name = ""
         return
     if store.Has(name) {
-        if MsgBox("Das Profil gibt es schon. Überschreiben?", "Vendetta", "YesNo Icon?") != "Yes"
+        if MsgBox("Das Preset gibt es schon. Überschreiben?", "Vendetta", "YesNo Icon?") != "Yes"
             return
     }
     WritePreset(name)
     RefreshPresets(name)
     SaveSession()
-    SetInfo("Profil gespeichert: " name)
+    SetInfo("Preset gespeichert: " name)
 }
 
 ProfileDelete(*) {
     global curProfile
     name := SelProfileName()
     if name = "" {
-        SetInfo("Erst ein Profil wählen")
+        SetInfo("Erst ein Preset wählen")
         return
     }
-    if MsgBox("Profil '" name "' wirklich löschen?", "Vendetta", "YesNo Icon?") != "Yes"
+    if MsgBox("Preset '" name "' wirklich löschen?", "Vendetta", "YesNo Icon?") != "Yes"
         return
     if store.Has(name)
         store.Delete(name)
@@ -5703,13 +6542,14 @@ ProfileDelete(*) {
         curProfile := ""
     RefreshPresets()
     SaveSession()
-    SetInfo("Profil gelöscht: " name)
+    SetInfo("Preset gelöscht: " name)
 }
 
 UpdateHeader() {
     if !IsSet(lbEditing) || !IsObject(lbEditing)
         return
-    SetTxt(lbEditing, "   Instanz:  " ShortText(SelSlot().name, 16) "   ▾")
+    SetTxt(lbEditing, "  Instanz:  " ShortText(SelSlot().name, 12) "  ▾")
+    BgUi()
 }
 
 ; Auswahl, welche Instanz gerade bearbeitet wird (Makro, Tasten, Klickpunkte)
@@ -5891,7 +6731,7 @@ UpdateFound(txt, manual) {
     updUrl := m2[1]
     SetTxt(btnUpdate, "⬆  Neues Update verfügbar (" tag ")")
     btnUpdate.Visible := true
-    SetInfo("Neues Update verfügbar: " tag " – oben rechts anklicken")
+    SetInfo("Neues Update verfügbar: " tag " – oben anklicken")
 }
 
 ; >0 wenn a neuer als b ist ("v1.2.10" > "1.2.9")
@@ -5966,6 +6806,7 @@ ErwInit() {
     Erweckung.OnStatus := ErwStatus
     Erweckung.OnDone := ErwDone
     Erweckung.OnLog := ErwLog
+    Erweckung.OnThrow := ErwThrow
     Erweckung.OnBefore := ErwFlush
     Erweckung.OnStart := (d) => ErwHg.Start(d)
     ; frühere Version wertete beide Abschnitte zusammen aus -> auf Identifikation festlegen
@@ -6007,7 +6848,7 @@ ErwRangesKeyOk(*) {
 }
 
 ErwLoadUI(*) {
-    global erwArt := Erweckung.Art(), erwSaved
+    global erwArt := Erweckung.Art(), erwSaved, footKey
     ErwShowArt()
     txt := ""
     for v in Erweckung.GetList("Ablauf", "Schritt")
@@ -6024,6 +6865,8 @@ ErwLoadUI(*) {
     ErwShowInf()
     SetTimer(ErwAutoSave, 0)
     erwSaved := ErwSnap()
+    footKey := Erweckung.Ini("Tasten", "StartStopp", "F10")
+    ErwChLater(true)
 }
 
 ; alle Felder der Seite als ein Text – Vergleich mit dem zuletzt geladenen/gespeicherten Stand
@@ -6128,6 +6971,7 @@ ErwSave(silent := false, quiet := false) {
     Erweckung.SetList("Ziele", "Liste", allArr)      ; samt ausgeschalteten Zeilen
     Erweckung.SetArt(erwArt)
     erwSaved := ErwSnap()
+    ErwChLater()
     if !silent
         SetInfo("Erweckung: Einstellungen gespeichert")
     return true
@@ -6181,9 +7025,14 @@ ErwTemplate(*) {
 }
 
 ErwStatus(msg) {
+    global erwRunNo
     ; Hinweis auch im Spiel sichtbar; im Hintergrund nur, wenn der Nutzer etwas tun soll (⏸)
     Erweckung.ShowTip(IsObject(Erweckung.Dev) && SubStr(msg, 1, 1) != "⏸" ? "" : msg)
     ErwLogPause(msg)
+    if RegExMatch(msg, "^Erweckung (\d+) /", &mn) && erwRunNo != Integer(mn[1]) {
+        erwRunNo := Integer(mn[1])
+        try ErwChShow()                 ; eine Anzeige darf den Lauf nie stören
+    }
     if (msg != "") {
         SetTxt(lbErwStatus, msg)
         SetInfo("Erweckung: " StrReplace(msg, "`n", "  ·  "))
@@ -6199,7 +7048,10 @@ ErwBeep(found) {
 }
 
 ErwDone(found, msg) {
+    global erwRunNo
     Erweckung.ShowTip("")
+    erwRunNo := 0
+    try ErwChLater(true)
     SetTxt(lbErwStatus, msg)
     SetTxt(btnErwRun, "▶  ERWECKUNG STARTEN")
     SetInfo(found ? "Erweckung: ZIELWERTE ERREICHT!" : "Erweckung beendet")
@@ -6359,6 +7211,8 @@ ErwBuildRanges(opt) {
 
 ; vor Lauf und Test ausblenden: die Texterkennung soll die Liste nicht mitlesen
 ErwRangesHide() {
+    if IsObject(erwChWin)
+        erwChWin.Hide()
     if IsObject(erwRg)
         erwRg.Hide()
 }
@@ -6525,13 +7379,14 @@ ErwShowLines() {
     lvErw.Delete()
     for l in erwRows {
         t := ErwRowText(l)
-        lvErw.Add(, ErwIsOff(l) ? "✗" : "✓", t[1], t[2])
+        lvErw.Add(, ErwIsOff(l) ? "✗" : "✓", t[1], t[2], erwChCol.Get(ErwBare(l), ""))
     }
     lvErw.Opt("+Redraw")
-    if erwText && lvErw.Visible
+    if (erwText || curPage != 10) && lvErw.Visible       ; „+Redraw“ macht sie sonst auch auf anderen Seiten sichtbar
         lvErw.Visible := false
     if row && erwRows.Length
         ErwSelectRow(Min(row, erwRows.Length))
+    ErwChLater()
 }
 
 ErwSelectRow(row) {
@@ -6561,10 +7416,8 @@ ErwRowDraw(c, lp) {
         return 0x20                 ; jede Zeile einzeln melden
     if stage = 0x10001 {
         i := NumGet(lp, 56, "uptr") + 1, on := SendMessage(0x102C, i - 1, 2, c)
-        if on {
-            NumPut("uint", NumGet(lp, 64, "uint") & ~1, lp, 64)      ; sonst übermalt Windows den Balken
-            NumPut("uint", 0x806F0E, lp, 84)
-        }
+        if on
+            return LvPaintSel(c, lp, i <= erwRows.Length && ErwIsOff(erwRows[i]) ? 0xC8BCAE : 0xFFFFFF)
         if i <= erwRows.Length && ErwIsOff(erwRows[i])
             NumPut("uint", on ? 0xC8BCAE : 0x8A7969, lp, 80)
     }
@@ -6842,4 +7695,1620 @@ ErwUndoClick(*) {
     ErwRemember()
     ErwApplySet(back)
     SetInfo("Vorherige Ziele wiederhergestellt")
+}
+
+; ============================================================================
+; Erweckung: Anzeige der Chancen auf Seite 10
+; ============================================================================
+; Zeile aus der Zielliste als Ziel für die Rechnung ("" = ungültig)
+ErwGoal(line) {
+    p := Erweckung.SplitLine(ErwBare(line))
+    if !IsObject(p)
+        return ""
+    nm := p.name, st := ""
+    if !RegExMatch(nm, "i)^\s*skill\s") && RegExMatch(nm, "^\s*([^:|]+?)\s*:\s*(.+)$", &ms)
+        nm := ms[2]
+    sk := Erweckung.SkillNames(nm)
+    if !IsObject(sk)
+        for part in StrSplit(nm, "|") {
+            st := Erweckung.StatOf(Trim(part))
+            if IsObject(st)
+                break
+        }
+    return {kind: IsObject(sk) ? "skill" : !IsObject(st) ? "other" : st.en = "Slots" ? "slots" : "stat",
+        names: IsObject(sk) ? ["Skill " sk[1]] : IsObject(st) ? st.names : [Trim(nm)], op: p.op, val: p.val, max: p.max,
+        sect: "", must: ErwIsMust(line), stat: st, skills: IsObject(sk) ? sk : ""}
+}
+
+; bald neu rechnen; scan = vorher nach neuen Protokollen sehen
+ErwChLater(scan := false) {
+    global erwChScan
+    if scan
+        erwChScan := true
+    if (curPage = 10 || curPage = 9) && !Erweckung.Running
+        SetTimer(ErwChTick, 30)
+}
+
+; arbeitet in kurzen Häppchen, nie während eines Laufs
+ErwChTick() {
+    global erwChScan
+    if (curPage != 10 && curPage != 9) || Erweckung.Running {
+        SetTimer(ErwChTick, 0)
+        return
+    }
+    if erwChScan {
+        erwChScan := false
+        try ErwChance.Scan()
+    }
+    if ErwChance.Work(12) {
+        if ErwChance.queue.Length || IsObject(ErwChance.part)
+            ErwChText("Chance:  lese Protokolle …")
+        return
+    }
+    SetTimer(ErwChTick, 0)
+    try ErwChUpdate()
+    catch as err
+        ErwChText("Chance:  gerade nicht möglich (" err.Message ")")
+    if ErwChance.Busy()
+        SetTimer(ErwChTick, 30)
+}
+
+ErwChText(txt, bad := false) {
+    static was := -1
+    SetTxt(btnErwCh, "  " txt)
+    if bad != was {
+        was := bad
+        SetColor(btnErwCh, bad ? CRUNBG : CFIELD, bad ? CREDTXT : CTXT)
+        SetColor(btnErwCh.mate, bad ? CRUNBG : CFIELD)
+    }
+}
+
+; das Item, für das gerechnet wird: das gewählte, sonst das zuletzt benutzte
+ErwChItem() {
+    list := ErwChance.Items(erwArt)
+    for it in list
+        if erwChMid && Max(it.mid, erwChMid) / Min(it.mid, erwChMid) <= 1.35
+            return {it: it, list: list}
+    return {it: list.Length ? list[1] : "", list: list}
+}
+
+ErwChModel(it) {
+    static key := "", m := ""
+    k := erwArt "|" it.mid "|" it.throws.Length "|" ErwChance.rev
+    if k != key
+        m := ErwChance.Model(it.throws, erwArt), key := k
+    return m
+}
+
+; alles neu rechnen und anzeigen
+ErwChUpdate() {
+    global erwChRes
+    sel_ := ErwChItem(), it := sel_.it, erwChRes := ""
+    ErwChance.pending := false
+    erwChCol.Clear()
+    if !IsObject(it) || it.throws.Length < ErwChance.MINTHROWS {
+        for i, l in erwRows
+            if i <= lvErw.GetCount()
+                lvErw.Modify(i, "Col4", "")
+        n := IsObject(it) ? it.throws.Length : 0
+        ErwChText("Chance:  " (n ? "erst " n " Würfe mit diesem Item" : "noch keine Würfe") ", gezeigt ab " ErwChance.MINTHROWS)
+        ErwChFill()
+        return
+    }
+    m := ErwChModel(it), on := [], unknown := ""
+    res := {it: it, list: sel_.list, m: m, rows: [], p: 0, why: "", unknown: "", pending: false, vars: [], mode: sel["erwmode"], need: Num(edErwMin.Value, 1)}
+    for i, l in erwRows {
+        t := ErwGoal(l), w := ""
+        if !IsObject(t) {
+            lvErw.Modify(i, "Col4", "")
+            continue
+        }
+        if t.kind = "other" {
+            lvErw.Modify(i, "Col4", "?")
+            if !ErwIsOff(l)
+                res.unknown := t.names[1]
+            continue
+        }
+        was := ErwChance.pending, ErwChance.pending := false
+        p := ErwChance.Joint([t], m, &w)
+        erwChCol[ErwBare(l)] := ErwChance.pending ? "…" : ErwOdds(p)      ; für die nächste Anzeige der Liste
+        lvErw.Modify(i, "Col4", erwChCol[ErwBare(l)])
+        if !ErwIsOff(l) {
+            on.Push(t)
+            res.rows.Push({t: t, p: p, why: w, pending: ErwChance.pending})
+        }
+        ErwChance.pending := ErwChance.pending || was
+    }
+    if on.Length {
+        res.p := ErwChance.Total(on, res.mode, res.need, m, &w)
+        res.why := w, res.pending := ErwChance.pending
+        if !res.pending
+            res.vars := ErwChVariants(on, res)
+    }
+    erwChRes := res
+    ErwChShow()
+    ErwChFill()
+}
+
+; "Was wäre wenn": ein Ziel weglassen oder etwas senken, die lohnendsten zuerst
+ErwChVariants(on, res) {
+    out := []
+    Try1(label, gls) {
+        p := ErwChance.Total(gls, res.mode, res.need, res.m)
+        if p > res.p * 1.05 && p > 0
+            out.Push({label: label, p: p})
+    }
+    for i, t in on {
+        rest := []
+        for j, x in on
+            if j != i
+                rest.Push(x)
+        if rest.Length && (res.mode != "mindestens" || t.must || rest.Length >= res.need)
+            Try1("ohne " Erweckung.GoalShort(t), rest)
+        lo := t.kind = "slots" ? 2 : ""
+        if t.kind = "stat" && IsObject(r := Erweckung.Span(t.stat, erwArt))
+            lo := r[1]
+        if lo = "" || (t.op != ">=" && t.op != "bis") || t.val <= lo
+            continue
+        c := t.Clone()
+        c.val := Max(lo, t.val - (t.kind = "slots" || r[2] - r[1] <= 10 ? 1 : Max(1, Round((r[2] - r[1]) / 10))))
+        rest.Push(c)
+        Try1(Erweckung.GoalShort(c) " statt " ErwNum(t.val), rest)
+    }
+    ; nach Chance sortieren
+    loop out.Length - 1 {
+        i := A_Index + 1, v := out[i], j := i - 1
+        while j >= 1 && out[j].p < v.p
+            out[j + 1] := out[j], j--
+        out[j + 1] := v
+    }
+    while out.Length > 8
+        out.Pop()
+    return out
+}
+
+; Zeile neben „STEUERUNG“
+ErwChShow() {
+    r := erwChRes
+    if !IsObject(r)
+        return
+    if !r.rows.Length {
+        ErwChText("Chance:  " (r.unknown != "" ? "„" r.unknown "“ kenne ich nicht" : "kein Ziel eingeschaltet"))
+        return
+    }
+    if r.pending {
+        ErwChText("Chance:  rechne …")
+        return
+    }
+    if Erweckung.Running && erwRunNo {
+        ErwChText("Wurf " erwRunNo "  ·  " (r.p > 0 ? "Chance bis hier " ErwPct(1 - (1 - r.p) ** erwRunNo) "  ·  " ErwOdds(r.p) : "kam bisher nie vor"), r.p <= 0)
+        return
+    }
+    if r.p <= 0 || r.why != ""
+        ErwChText("⚠  " (r.why = "" ? "Diese Ziele kamen zusammen nie vor" : ErwChWhy(r.why)), true)
+    else
+        ErwChText((r.unknown != "" ? "ohne „" ShortText(r.unknown, 12) "“:  " : "Chance:  ") ErwOdds(r.p) "   ·   im Schnitt " ErwDur(r.it.pace / r.p))
+}
+
+; kurze Fassung für die schmale Zeile
+ErwChWhy(w) {
+    return StrLen(w) > 62 ? "So kam es bei diesem Item nie vor – klicken für den Grund" : w
+}
+
+ErwOdds(p) {
+    if p <= 0
+        return "nie"
+    n := 1 / p
+    if n < 1.05
+        return "immer"
+    if n < 10
+        return "1 : " StrReplace(RegExReplace(Format("{:.1f}", n), "[.]0$"), ".", ",")
+    e := 10 ** Max(0, Floor(Log(n)) - 1)           ; zwei gültige Stellen, mehr wäre geraten
+    return "1 : " (n >= 1e9 ? "1 Mrd. +" : Round(Round(n / e) * e))
+}
+
+ErwPct(x) {
+    x *= 100
+    return (x < 0.1 ? "< 0,1" : x < 10 ? StrReplace(Format("{:.1f}", x), ".", ",") : Round(Min(x, 99.9))) " %"
+}
+
+ErwDur(sec) {
+    De(v) => StrReplace(RegExReplace(Format(v < 10 ? "{:.1f}" : "{:.0f}", v), "[.]0$"), ".", ",")
+    if sec < 90
+        return Round(sec) " s"
+    if sec < 5400
+        return Round(sec / 60) " min"
+    if sec < 129600
+        return De(sec / 3600) " Std."
+    if sec < 86400 * 365
+        return De(sec / 86400) " Tage"
+    return "über 1 Jahr"
+}
+
+; ------------------------------------------------------------------ Fenster mit den Einzelheiten
+ErwChances(*) {
+    global erwChWin
+    if IsObject(erwChWin) && DllCall("IsWindowVisible", "Ptr", erwChWin.Hwnd) {
+        erwChWin.Hide()
+        return
+    }
+    if Erweckung.Running {
+        SetInfo("Die Einzelheiten zur Chance gibt es nach dem Lauf.")
+        return
+    }
+    if !IsObject(erwChWin)
+        erwChWin := ErwChBuild("+Owner" g.Hwnd)
+    ErwChFill()
+    erwChWin.Show("AutoSize")
+}
+
+ErwChBuild(opt) {
+    w := Gui(opt " -MinimizeBox -MaximizeBox", "Vendetta Chancen")
+    w.BackColor := CBG
+    w.SetFont("s10 c" CTXT, "Segoe UI")
+    w.MarginX := 14, w.MarginY := 12
+    w.Add("Text", Format("x14 y10 w120 h24 c{} Background{}", "FFFFFF", CBG), "CHANCEN").SetFont("s11 bold")
+    w.item := w.Add("Text", Format("x134 y8 w520 h26 +0x200 +0x100 Center c{} Background{}", CTXT, CFIELD), "")
+    w.item.OnEvent("Click", ErwChItemMenu)
+    w.SetFont("s9 bold")
+    for h in [["  Ziel", 14, 320, ""], ["Chance  ", 334, 104, "Right"], ["im Schnitt  ", 438, 108, "Right"], ["zu 90 %  ", 546, 108, "Right"]]
+        w.Add("Text", Format("x{} y42 w{} h24 +0x200 {} c{} Background{}", h[2], h[3], h[4], CMUTED, CFIELD), h[1])
+    w.SetFont("s9 norm")
+    w.lv := w.Add("ListView", Format("x14 y66 w640 r16 -Multi -Hdr -E0x200 +LV0x10000 Background{} c{}", CROW, CTXT), ["Ziel", "Chance", "Schnitt", "90"])
+    DarkCtl(w.lv, "DarkMode_Explorer")
+    w.lv.ModifyCol(1, 318), w.lv.ModifyCol(2, "102 Right"), w.lv.ModifyCol(3, "106 Right"), w.lv.ModifyCol(4, "104 Right")
+    w.note := w.Add("Text", Format("x14 y+10 w640 h54 c{} Background{}", CMUTED, CBG), "")
+    w.OnEvent("Escape", (*) => w.Hide())
+    w.OnEvent("Close", (*) => w.Hide())
+    DarkTitle(w.Hwnd)
+    return w
+}
+
+ErwChFill() {
+    w := erwChWin
+    if !IsObject(w)
+        return
+    lvc := w.lv, r := erwChRes
+    lvc.Opt("-Redraw"), lvc.Delete()
+    Row(label, p, wait := false) => lvc.Add(, label, wait ? "…" : ErwOdds(p), wait || p <= 0 ? "–" : ErwDur(r.it.pace / p), wait || p <= 0 ? "–" : ErwDur(r.it.pace * Log(0.1) / Log(1 - Min(p, 0.999))))
+    if !IsObject(r) {
+        w.item.Text := "noch zu wenig Würfe"
+        w.note.Text := "Gerechnet wird mit deinen eigenen Protokollen im Log-Ordner, sobald es mit einem Item " ErwChance.MINTHROWS " Würfe gibt."
+        lvc.Opt("+Redraw")
+        return
+    }
+    w.item.Text := "Item  " ErwChName(r.it) "   ·   " r.it.throws.Length " Würfe   ·   " StrReplace(Format("{:.1f}", r.it.pace), ".", ",") " s je Wurf" (r.list.Length > 1 ? "   ▾" : "")
+    lvc.Add(, "—  Jedes Ziel für sich  —")
+    for x in r.rows
+        Row((x.t.must ? "!  " : "") Erweckung.GoalShort(x.t), x.p, x.pending)
+    if r.rows.Length {
+        lvc.Add(, "—  Zusammen  —")
+        Row(r.mode = "mindestens" && r.rows.Length > r.need ? "mindestens " r.need " von " r.rows.Length : r.rows.Length = 1 ? "dein Ziel" : "alle " r.rows.Length " Ziele", r.p, r.pending)
+    }
+    if r.vars.Length {
+        lvc.Add(, "—  Was wäre wenn  —")
+        for x in r.vars
+            Row(x.label, x.p)
+    }
+    lvc.Opt("+Redraw")
+    why := r.why
+    for x in r.rows
+        if x.why != "" && !InStr(why, x.why)
+            why .= (why = "" ? "" : "  ·  ") x.why
+    w.note.Text := (why != "" ? "⚠  " why ".`n" : "") (r.unknown != "" ? "„" r.unknown "“ ist kein bekannter Stat und wird nicht mitgerechnet.`n" : "")
+        . "Gezählt aus deinen Protokollen, seltene Kombinationen sind hochgerechnet und nur ein Anhaltspunkt. „Zu 90 %“: so lange dauert es in 9 von 10 Fällen höchstens."
+}
+
+; so erkennt man das Item wieder
+ErwChName(it) {
+    en := "P. Def"
+    for x in ["P. Def", "P. Atk", "M. Def", "M. Atk"]
+        if it.throws[(it.throws.Length + 1) // 2].vals.Has(x) {
+            en := x
+            break
+        }
+    return "mit " en " " it.lo " bis " it.hi
+}
+
+ErwChItemMenu(*) {
+    r := ErwChItem()
+    if r.list.Length < 2
+        return
+    m := Menu()
+    for it in r.list {
+        label := ErwChName(it) "   (" it.throws.Length " Würfe" (A_Index = 1 ? ", zuletzt" : "") ")"
+        m.Add(label, ErwChPick.Bind(A_Index = 1 ? 0 : it.mid))
+        if it.mid = r.it.mid
+            m.Check(label)
+    }
+    m.Show()
+}
+
+; 0 = immer das zuletzt benutzte Item
+ErwChPick(mid, *) {
+    global erwChMid := mid
+    ErwChUpdate()
+    ErwChLater()
+}
+
+; ============================================================================
+; Erweckung: Chancen aus den eigenen Protokollen (run_*.txt). Liest nur mit, die Wertung im Lauf bleibt unberührt.
+; ============================================================================
+class ErwChance {
+    static MINTHROWS := 30        ; darunter wird nichts behauptet
+    static files := Map()         ; Name -> {size, art, secs, throws, mid}
+    static queue := []            ; noch zu lesende Dateien
+    static part := ""             ; gerade gelesene Datei
+    static memo := Map()          ; Zeilenanfang -> Stat (spart fast die ganze Rechenzeit)
+    static goals := ""            ; alle Stats, zum Erkennen
+    static skillDone := Map()     ; Skill-Ziel|Item -> Anteil
+    static skillJobs := []        ; Skill-Ziele, die noch gezählt werden
+    static pending := false       ; die letzte Rechnung wartet noch auf so eine Zählung
+    static loaded := false, dirty := false, rev := 0
+    ; Verteilung eines Werts zwischen Min und Max, an 3758 gelesenen Werten gemessen: Mitte häufig, Ränder selten
+    static BINS := [0.0195, 0.029, 0.0305, 0.0375, 0.048, 0.0565, 0.0635, 0.0655, 0.075, 0.075]
+
+    ; ------------------------------------------------------------------ Protokolle lesen
+    static Scan() {
+        if !this.loaded {
+            this.loaded := true
+            try this.Load()
+        }
+        seen := Map()
+        Loop Files Erweckung.LogDir "\run_*.txt" {
+            seen[A_LoopFileName] := 1
+            if this.files.Has(A_LoopFileName) && this.files[A_LoopFileName].size = A_LoopFileSize
+                continue
+            known := IsObject(this.part) && this.part.name = A_LoopFileName
+            for q in this.queue
+                known := known || q = A_LoopFileName
+            if !known
+                this.queue.Push(A_LoopFileName)
+        }
+        gone := []
+        for n in this.files
+            if !seen.Has(n)
+                gone.Push(n)
+        for n in gone
+            this.files.Delete(n), this.dirty := true, this.rev++
+        return this.Busy()
+    }
+
+    static Busy() => this.queue.Length || IsObject(this.part) || this.skillJobs.Length
+
+    ; liest höchstens ms Millisekunden lang weiter. true = es ist noch etwas offen
+    static Work(ms) {
+        t0 := QPC()
+        while QPC() - t0 < ms {
+            if !IsObject(this.part) {
+                if !this.queue.Length {
+                    if !this.skillJobs.Length
+                        break
+                    this.SkillStep(this.skillJobs[1])
+                    continue
+                }
+                this.Open(this.queue.RemoveAt(1))
+                continue
+            }
+            p := this.part
+            if p.i >= p.blocks.Length {
+                this.Finish(p)
+                this.part := ""
+                continue
+            }
+            p.i++
+            f := ""
+            try f := this.Facts(p.blocks[p.i], p.ident)
+            if IsObject(f)
+                p.throws.Push(f)
+        }
+        if !this.Busy() && this.dirty {
+            this.dirty := false
+            try this.Save()
+        }
+        return this.Busy()
+    }
+
+    static Open(name) {
+        try {
+            size := FileGetSize(Erweckung.LogDir "\" name)
+            raw := StrReplace(FileRead(Erweckung.LogDir "\" name, "UTF-8"), "`r")
+        } catch
+            return
+        ident := !InStr(SubStr(raw, 1, 80), "Awakened")
+        this.part := {name: name, size: size, ident: ident, i: 0, throws: [], blocks: StrSplit(RegExReplace(raw, "`n(?=\[\d+\] )", Chr(1)), Chr(1))}
+    }
+
+    static Finish(p) {
+        n := p.throws.Length, secs := 0
+        if RegExMatch(p.name, "run_(\d{8})_(\d{6})\.txt$", &m)
+            try secs := DateDiff(FileGetTime(Erweckung.LogDir "\" p.name, "M"), m[1] m[2], "Seconds")
+        if n < 5 || secs / n < 1 || secs / n > 15          ; Pausen und kurze Läufe verfälschen das Tempo
+            secs := 0
+        this.files[p.name] := {size: p.size, art: p.ident ? "Identification" : "Awakened", secs: secs, throws: p.throws, mid: this.Middle(p.throws)}
+        this.dirty := true, this.rev++
+    }
+
+    ; mittlerer Wert, an dem sich das Item erkennen lässt
+    static Middle(throws) {
+        s := ""
+        for t in throws
+            if t.mark > 0
+                s .= t.mark "`n"
+        if s = ""
+            return 0
+        a := StrSplit(Sort(RTrim(s, "`n"), "N"), "`n")
+        return Number(a[(a.Length + 1) // 2])
+    }
+
+    ; ein Wurf: {mark, slots, box, vals: Map(Stat -> Wert, "" = unlesbar), skill: Zeilen}
+    static Facts(block, ident) {
+        if !RegExMatch(block, "^\[\d+\] ")
+            return ""
+        votes := Map(), box := 0, ocr := 0, n := 0, skill := [], lines := Map()
+        sect := ident ? "Identification" : "Awakened"
+        for l in StrSplit(block, "`n") {
+            if !RegExMatch(l, "^ +\d+: (.*)$", &m)
+                continue
+            n++
+            seen := Map()
+            if RegExMatch(m[1], "§Kasten=(\d)", &k)
+                box := Max(box, Integer(k[1]))
+            if RegExMatch(m[1], "§Slots=(\d)", &k)
+                ocr := Max(ocr, Integer(k[1]))
+            for line in StrSplit(m[1], " | ") {
+                if line = "" || SubStr(line, 1, 1) = "§"
+                    continue
+                if !lines.Has(line) {
+                    s := Erweckung.IsEmptySlot(line) ? "" : this.Owner(line)
+                    lines[line] := {s: s, num: IsObject(s) ? Erweckung.ParseNumber(SubStr(line, StrLen(Erweckung.LinePrefix(line)) + 1), !ident,
+                        Erweckung.HardMax(s, sect), this.Range(s, sect)) : ""}
+                }
+                x := lines[line]
+                if !IsObject(x.s) {
+                    if ident && RegExMatch(line, "^[^\p{L}]*(?:[+1]|Tl|EI|El|T1|0\s?1)")
+                        skill.Push(line)
+                    continue
+                }
+                if seen.Has(x.s.en)
+                    continue
+                seen[x.s.en] := 1
+                if !votes.Has(x.s.en)
+                    votes[x.s.en] := Map()
+                c := votes[x.s.en]
+                for v in x.num.vals {
+                    key := Format("{:.1f}", v)
+                    c[key] := c.Get(key, 0) + (x.num.clean ? 3 : 1)
+                }
+            }
+        }
+        if !n
+            return ""
+        vals := Map()
+        for en, c in votes {
+            best := "", top := 0
+            for key, cnt in c
+                if cnt > top
+                    top := cnt, best := Number(key)
+            vals[en] := best
+        }
+        mark := 0
+        for en in ["P. Def", "P. Atk", "M. Def", "M. Atk"]
+            if vals.Get(en, "") != "" {
+                mark := vals[en]
+                break
+            }
+        return {mark: mark, slots: box ? box : ocr, box: box > 0, vals: vals, skill: skill}
+    }
+
+    ; Wertebereich (gemerkt, sonst würde je Zeile die .ini gelesen)
+    static Range(s, sect) {
+        static cache := Map()
+        key := s.en "|" sect
+        if !cache.Has(key)
+            cache[key] := Erweckung.StatRange(s, sect, true)
+        return cache[key]
+    }
+
+    ; welcher Stat steht in dieser Zeile? Nur der Text vor der Zahl entscheidet, deshalb merkbar.
+    static Owner(line) {
+        if !RegExMatch(line, "\d")
+            return ""
+        if !IsObject(this.goals) {
+            this.goals := []
+            for s in Erweckung.Stats()
+                if s.en != "Slots"
+                    this.goals.Push({names: s.names, stat: s})
+        }
+        if RegExMatch(line, "i)(?<!\p{L})(HP|MP)\s*(?=[+-]\s?\d|\s\d)", &m)
+            for t in this.goals
+                if t.stat.en = "MAX " StrUpper(m[1]) && Erweckung.StatPos(line, t)
+                    return t.stat
+        p := Erweckung.LinePrefix(line)
+        if StrLen(p) <= 3
+            return ""
+        if this.memo.Has(p)
+            return this.memo[p]
+        for t in this.goals
+            if Erweckung.StatPos(p " +1", t)
+                return this.memo[p] := t.stat
+        return this.memo[p] := ""
+    }
+
+    ; ------------------------------------------------------------------ Zwischenspeicher (damit nicht jedes Mal alles neu gelesen wird)
+    static CachePath() => Erweckung.LogDir "\chancen.cache"
+
+    static Save() {
+        out := "VENDETTA-CHANCEN 1`n"
+        for name, f in this.files {
+            out .= "F`t" name "`t" f.size "`t" f.art "`t" f.secs "`n"
+            for t in f.throws {
+                v := ""
+                for en, x in t.vals
+                    v .= en "=" (x = "" ? "" : Format("{:.1f}", x)) "|"
+                s := ""
+                for l in t.skill
+                    s .= StrReplace(l, "`t", " ") "`v"
+                out .= "T`t" Format("{:.1f}", t.mark) "`t" t.slots "`t" (t.box ? 1 : 0) "`t" v "`t" s "`n"
+            }
+        }
+        tmp := this.CachePath() ".tmp"
+        try FileDelete(tmp)
+        FileAppend(out, tmp, "UTF-8-RAW")
+        FileMove(tmp, this.CachePath(), 1)
+    }
+
+    static Load() {
+        if !FileExist(this.CachePath())
+            return
+        f := ""
+        for l in StrSplit(FileRead(this.CachePath(), "UTF-8"), "`n") {
+            if A_Index = 1 && l != "VENDETTA-CHANCEN 1"
+                return
+            p := StrSplit(l, "`t")
+            if p.Length < 5
+                continue
+            if p[1] = "F" {
+                f := {size: Integer(p[3]), art: p[4], secs: Integer(p[5]), throws: [], mid: 0}
+                this.files[p[2]] := f
+            } else if p[1] = "T" && p.Length >= 6 && IsObject(f) {
+                vals := Map(), skill := []
+                for x in StrSplit(RTrim(p[5], "|"), "|")
+                    if k := InStr(x, "=")
+                        vals[SubStr(x, 1, k - 1)] := (y := SubStr(x, k + 1)) = "" ? "" : Number(y)
+                for x in StrSplit(RTrim(p[6], "`v"), "`v")
+                    if x != ""
+                        skill.Push(x)
+                f.throws.Push({mark: Number(p[2]), slots: Integer(p[3]), box: p[4] = "1", vals: vals, skill: skill})
+            }
+        }
+        for , f in this.files
+            f.mid := this.Middle(f.throws)
+        this.rev++
+    }
+
+    ; ------------------------------------------------------------------ Items
+    ; Läufe am selben Item zusammenfassen (erkannt an P. Def bzw. P. Atk). Das zuletzt benutzte zuerst.
+    static Items(art) {
+        names := ""
+        for n, f in this.files
+            if f.art = art && f.throws.Length && f.mid > 0
+                names .= n "`n"
+        out := []
+        for n in StrSplit(Sort(RTrim(names, "`n"), "R"), "`n") {
+            if n = ""
+                continue
+            f := this.files[n], it := ""
+            for x in out
+                if Max(f.mid, x.mid) / Min(f.mid, x.mid) <= 1.35 {
+                    it := x
+                    break
+                }
+            if !IsObject(it) {
+                it := {mid: f.mid, throws: [], secs: 0, timed: 0, last: n}
+                out.Push(it)
+            }
+            it.throws.Push(f.throws*)
+            if f.secs
+                it.secs += f.secs, it.timed += f.throws.Length
+        }
+        for it in out {
+            it.mid := this.Middle(it.throws)
+            it.pace := it.timed ? it.secs / it.timed : 3.3
+            s := ""
+            for t in it.throws
+                if t.mark > it.mid * 0.6 && t.mark < it.mid * 1.6
+                    s .= t.mark "`n"
+            a := StrSplit(Sort(RTrim(s, "`n"), "N"), "`n")
+            it.lo := Round(a[Max(1, Round(a.Length * 0.01))]), it.hi := Round(a[Max(1, Round(a.Length * 0.99))])
+        }
+        return out
+    }
+
+    ; ------------------------------------------------------------------ Modell eines Items
+    static Model(throws, art) {
+        m := {art: art, n: throws.Length, throws: throws, cnt: Map(), fixed: Map(), kAll: Map(), kBox: Map(), nBox: 0, boxOnly: false, shares: Map()}
+        boxed := 0
+        for t in throws {
+            boxed += t.box
+            for en in t.vals
+                m.cnt[en] := m.cnt.Get(en, 0) + 1
+        }
+        m.boxOnly := boxed >= 60                   ; ältere Protokolle zählen Slots nur per OCR und verschlucken welche
+        for en, c in m.cnt
+            if c >= m.n * 0.95
+                m.fixed[en] := 1                   ; z. B. P. Def und M. Def: stehen immer da
+        for t in throws {
+            k := 0
+            for en in t.vals
+                k += !m.fixed.Has(en)
+            m.kAll[k] := m.kAll.Get(k, 0) + 1
+            if t.slots >= 1 && (t.box || !m.boxOnly) {
+                m.nBox++
+                key := k "|" t.slots
+                m.kBox[key] := m.kBox.Get(key, 0) + 1
+            }
+        }
+        return m
+    }
+
+    ; "k über r"
+    static Choose(k, r) {
+        x := 1
+        loop r
+            x := x * (k - A_Index + 1) / A_Index
+        return r > k ? 0 : x
+    }
+
+    ; Anteil der Werte, die höchstens an der Stelle q (0 = Min, 1 = Max) liegen
+    static Cdf(q) {
+        if q <= 0
+            return 0
+        if q >= 1
+            return 1
+        i := Floor(q * 20), sum := 0
+        loop i
+            sum += this.BINS[A_Index <= 10 ? A_Index : 21 - A_Index]
+        return Min(1, (sum + this.BINS[i < 10 ? i + 1 : 20 - i] * (q * 20 - i)) / 0.9995)
+    }
+
+    ; Wie oft passt der Wert, wenn der Stat da ist?
+    static Share(t, m) {
+        key := t.stat.en "|" t.op "|" t.val "|" t.max
+        return m.shares.Has(key) ? m.shares[key] : m.shares[key] := this.CalcShare(t, m)
+    }
+
+    static CalcShare(t, m) {
+        en := t.stat.en, r := Erweckung.Span(t.stat, m.art), all := 0, ok := 0, out := 0
+        for x in m.throws {
+            v := x.vals.Get(en, "")
+            if v = ""
+                continue
+            all++, ok += Erweckung.Fits(v, t)
+            if IsObject(r)
+                out += v < r[1] - 0.06 || v > r[2] + 0.06
+        }
+        if IsObject(r) && (all < 20 || out <= all * 0.05) {
+            w := r[2] - r[1]
+            C(v) => this.Cdf((v - r[1]) / w)
+            switch t.op {
+                case ">=": return t.val <= r[1] ? 1 : t.val > r[2] + 0.04 ? 0 : 1 - C(t.val - 0.05)
+                case "<=": return t.val >= r[2] ? 1 : t.val < r[1] - 0.04 ? 0 : C(t.val + 0.05)
+                case "bis": return Max(0, (t.max >= r[2] ? 1 : C(t.max + 0.05)) - (t.val <= r[1] ? 0 : C(t.val - 0.05)))
+                default: return Max(0, C(t.val + 0.05) - C(t.val - 0.05))
+            }
+        }
+        return all ? (ok + 0.25) / (all + 0.5) : 1
+    }
+
+    ; ------------------------------------------------------------------ Chance einer Auswahl von Zielen (alle zusammen)
+    ; why: Grund, wenn es nach den Protokollen nie vorkommt
+    static Joint(goals, m, &why := "") {
+        why := "", need := [], slots := [], p := 1
+        for t in goals {
+            if t.kind = "slots"
+                slots.Push(t)
+            else if t.kind = "skill"
+                if (sh := this.SkillShare(t, m)) = ""
+                    this.pending := true
+                else
+                    p *= sh
+            else if t.kind = "stat" {
+                sh := this.Share(t, m)
+                if sh <= 0
+                    why := Erweckung.GoalShort(t) " liegt außerhalb des möglichen Bereichs"
+                p *= sh
+                if m.fixed.Has(t.stat.en)
+                    p *= m.cnt[t.stat.en] / m.n
+                else
+                    need.Push(t.stat.en)
+            }
+        }
+        ; Kommen die Stats überhaupt zusammen vor? ind = Erwartung, wenn alle Stats gleich gut kombinierbar wären;
+        ; die Beobachtung korrigiert sie (manche Stats schließen sich aus).
+        r := need.Length, pm := 1, ek := 0, e1 := 0
+        for k, c in m.kAll
+            ek += c * this.Choose(k, r), e1 += c * k
+        ek /= m.n, e1 /= m.n
+        if r {
+            seen := 0
+            for x in m.throws {
+                hit := true
+                for en in need
+                    hit := hit && x.vals.Has(en)
+                seen += hit
+            }
+            ind := ek
+            for en in need {
+                ind := e1 > 0 ? ind * A_Index * m.cnt.Get(en, 0) / m.n / e1 : 0
+                if !m.cnt.Has(en) && why = ""
+                    why := en " kam in " m.n " Würfen nie vor"
+            }
+            exp := ind * m.n
+            pm := r = 1 ? seen / m.n : exp > 0 ? ind * (seen + 3) / (exp + 3) : 0
+            if r > 1 && !seen && exp >= 8 && why = ""
+                why := this.Names(need) " kamen in " m.n " Würfen nie zusammen vor"
+        }
+        ; Slots und Anzahl der Stats hängen zusammen (mehr Stats = weniger Slots), deshalb je Anzahl gerechnet
+        total := 0, kMax := -1, nSlot := 0
+        if slots.Length {
+            for key, c in m.kBox {
+                q := StrSplit(key, "|"), k := Integer(q[1]), good := true
+                for t in slots
+                    good := good && Erweckung.Fits(Integer(q[2]), t)
+                if good
+                    total += c / Max(m.nBox, 1) * (ek > 0 ? Min(1, pm * this.Choose(k, r) / ek) : 0), kMax := Max(kMax, k), nSlot += c
+            }
+            if kMax < 0 && why = "" && m.nBox >= this.MINTHROWS
+                why := Erweckung.GoalShort(slots[1]) " kam in " m.nBox " Würfen nie vor"
+            else if kMax >= 0 && r > kMax && why = "" && nSlot >= 10
+                why := "Mit " Erweckung.GoalShort(slots[1]) " hatte das Item nie mehr als " kMax " Stat" (kMax = 1 ? "" : "s") " – du willst " r
+        } else
+            total := r ? pm : 1
+        return Max(0, Min(1, total * p))
+    }
+
+    static Names(list) {
+        s := ""
+        for x in list
+            s .= (A_Index = 1 ? "" : A_Index = list.Length ? " und " : ", ") x
+        return s
+    }
+
+    ; Chance je Wurf für die eingestellten Ziele. "mindestens" über alle Teilmengen (Ein- und Ausschluss).
+    static Total(goals, mode, need, m, &why := "") {
+        must := [], opt := []
+        for t in goals
+            (t.must ? must : opt).Push(t)
+        if mode != "mindestens" || opt.Length <= need || opt.Length > 10
+            return this.Joint(goals, m, &why)
+        if need <= 0
+            return this.Joint(must, m, &why)
+        sum := 0, why := ""
+        loop 2 ** opt.Length - 1 {
+            mask := A_Index, set := must.Clone()
+            for t in opt
+                if mask & (1 << (A_Index - 1))
+                    set.Push(t)
+            k := set.Length - must.Length
+            if k >= need
+                sum += (Mod(k - need, 2) ? -1 : 1) * this.Choose(k - 1, need - 1) * this.Joint(set, m)
+        }
+        if sum <= 0
+            this.Joint(must, m, &why)
+        return Max(0, Min(1, sum))
+    }
+
+    ; Anteil der Würfe mit einem der gewünschten Skills (gleiche Entscheidung wie im Lauf). Rechnet im Hintergrund,
+    ; bis dahin "" (pending).
+    static SkillShare(t, m) {
+        key := m.n "|" Round(this.Middle(m.throws)) "|"
+        for n in t.skills
+            key .= n "|"
+        if this.skillDone.Has(key)
+            return this.skillDone[key]
+        for j in this.skillJobs
+            if j.key = key
+                return ""
+        extra := []
+        for n in t.skills
+            extra.Push({name: n, fold: Erweckung.FoldSkill(n)})
+        this.skillJobs.Push({key: key, skills: t.skills, extra: extra, pool: Erweckung.SkillPool(t.skills), near: Map(), throws: m.throws, i: 0, hit: 0, n: 0})
+        return ""
+    }
+
+    static SkillStep(j) {
+        if j.i >= j.throws.Length {
+            this.skillDone[j.key] := j.n ? Max(j.hit, 0.3) / j.n : 0
+            this.skillJobs.RemoveAt(1)
+            return
+        }
+        j.i++
+        x := j.throws[j.i], votes := Map(), mine := 0, other := 0
+        for raw in x.skill {
+            if !j.near.Has(raw) {
+                j.near[raw] := ""
+                for s in Erweckung.SkillLines("§Identification`n" raw) {
+                    f := Erweckung.NearestSkill(s, j.extra, j.pool)
+                    j.near[raw] := Erweckung.SkillFits(f) ? f.name : "?"
+                }
+            }
+            if j.near[raw] != "" && j.near[raw] != "?"
+                votes[j.near[raw]] := votes.Get(j.near[raw], 0) + 1
+        }
+        j.n += x.skill.Length > 0
+        for n, c in votes {
+            own := false
+            for s in j.skills
+                own := own || s = n
+            if own
+                mine += c
+            else
+                other := Max(other, c)
+        }
+        j.hit += mine > other
+    }
+}
+
+; ============================================================================
+; Hover und Hinweistexte
+; ============================================================================
+; zwei Controls, die wie ein Knopf wirken (Feld + ▾): leuchten gemeinsam auf
+Link(a, b) {
+    a.mate := b
+    b.mate := a
+    a.first := true
+    b.first := false
+}
+
+; Hinweistext zu einem Knopf oder Feld
+Tip(c, txt) {
+    tips[c.Hwnd] := txt
+}
+
+; dasselbe für Knöpfe ohne eigene Variable: gesucht wird der Anfang der Beschriftung auf dieser Seite
+TipBy(page, start, txt) {
+    for c in pages[page]
+        if InStr(c.Type = "Text" ? c.Text : "", start) = 1 && hotMap.Has(c.Hwnd)
+            Tip(c, txt)
+}
+
+Lighter(hex) {
+    out := ""
+    loop 3 {
+        v := Integer("0x" SubStr(hex, A_Index * 2 - 1, 2))
+        out .= Format("{:02X}", Round(v + (255 - v) * 0.11))
+    }
+    return out
+}
+
+; Maus über einem Knopf: heller. Läuft bei jeder Mausbewegung, deshalb sofort raus, wenn sich nichts ändert.
+UiHover(wParam, lParam, msg, hwnd) {
+    global hotNow
+    if hwnd = hotNow
+        return
+    if hotNow
+        UiLeave()
+    if !hotMap.Has(hwnd) && !tips.Has(hwnd)
+        return
+    hotNow := hwnd
+    UiPaint(hwnd, true)
+    SetTimer(UiLeaveCheck, 80)
+    if tips.Has(hwnd)
+        SetTimer(UiTip, -550)
+}
+
+UiPaint(hwnd, on) {
+    if !hotMap.Has(hwnd)
+        return
+    c := hotMap[hwnd]
+    if !c.HasOwnProp("mate") {
+        UiPaintOne(c, on)
+        return
+    }
+    UiPaintOne(c.first ? c : c.mate, on)          ; erst das Feld, dann der Pfeil, der darauf liegt
+    UiPaintOne(c.first ? c.mate : c, on)
+}
+
+UiPaintOne(c, on) {
+    c.Opt("+Background" (on ? Lighter(c.bg) : c.bg))
+    DllCall("RedrawWindow", "Ptr", c.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x105)
+}
+
+UiLeave() {
+    global hotNow
+    was := hotNow
+    hotNow := 0
+    SetTimer(UiLeaveCheck, 0)
+    SetTimer(UiTip, 0)
+    ToolTip(, , , 18)
+    if was
+        try UiPaint(was, false)
+}
+
+; es gibt keine Nachricht „Maus weg“, deshalb kurz nachsehen
+UiLeaveCheck() {
+    if !hotNow {
+        SetTimer(UiLeaveCheck, 0)
+        return
+    }
+    if UiUnder() != hotNow
+        UiLeave()
+}
+
+UiUnder() {
+    try MouseGetPos(, , , &ctl, 2)
+    return IsSet(ctl) && ctl ? ctl : 0
+}
+
+; während eines Laufs nie: der Text soll nicht über dem Spiel stehen
+UiTip() {
+    if !hotNow || !tips.Has(hotNow) || Erweckung.Running || UiUnder() != hotNow
+        return
+    ToolTip(tips[hotNow], , , 18)
+    SetTimer(UiTipOff, -9000)
+}
+
+UiTipOff() {
+    ToolTip(, , , 18)
+}
+
+; ausgewählte Zeile in Listen türkis statt Windows-Blau
+LvDraw(c, lp) {
+    stage := NumGet(lp, 24, "uint")
+    if stage = 1
+        return 0x20                                  ; jede Zeile einzeln melden
+    if stage = 0x10001 && SendMessage(0x102C, NumGet(lp, 56, "uptr"), 2, c)
+        return LvPaintSel(c, lp)
+    return 0
+}
+
+; Windows malt seinen Balken im dunklen Design immer blau, deshalb die ganze Zeile selbst zeichnen
+LvPaintSel(c, lp, color := 0xFFFFFF) {
+    i := NumGet(lp, 56, "uptr"), dc := NumGet(lp, 32, "ptr")
+    rc := Buffer(16, 0)
+    if !SendMessage(0x100E, i, rc, c)                 ; Zeile (LVM_GETITEMRECT)
+        return 0
+    static brush := DllCall("CreateSolidBrush", "uint", 0x806F0E, "ptr")
+    DllCall("FillRect", "ptr", dc, "ptr", rc, "ptr", brush)
+    top := NumGet(rc, 4, "int"), bottom := NumGet(rc, 12, "int"), x := NumGet(rc, 0, "int")
+    old := DllCall("SelectObject", "ptr", dc, "ptr", SendMessage(0x31, 0, 0, c), "ptr")
+    DllCall("SetBkMode", "ptr", dc, "int", 1)
+    DllCall("SetTextColor", "ptr", dc, "uint", color)
+    loop c.GetCount("Col") {
+        w := SendMessage(0x101D, A_Index - 1, 0, c)   ; Spaltenbreite
+        lvc := Buffer(64, 0), NumPut("uint", 1, lvc)
+        SendMessage(0x105F, A_Index - 1, lvc, c)      ; Ausrichtung
+        NumPut("int", x + 6, "int", top, "int", x + w - 6, "int", bottom, rc)
+        DllCall("DrawTextW", "ptr", dc, "wstr", c.GetText(i + 1, A_Index), "int", -1, "ptr", rc, "uint", 0x8824 | (NumGet(lvc, 4, "int") & 1 ? 2 : 0))
+        x += w
+    }
+    DllCall("SelectObject", "ptr", dc, "ptr", old)
+    return 4                                          ; fertig, Windows malt nichts mehr
+}
+
+; alle Hinweistexte an einer Stelle
+UiTips() {
+    Tip(btnBg, "An: Vendetta klickt und tippt nur im Spielfenster, deine Maus und Tastatur bleiben frei.`nTürkis = Fenster gefunden, rot = kein Spielfenster.")
+    Tip(btnBgWin, "Spielfenster für diese Instanz auswählen. Es wird gemerkt.")
+    Tip(lbEditing, "Welche Instanz du gerade bearbeitest (Makro, Tasten, Klickpunkte).")
+    Tip(btnStop, "Stoppt alles, auch die Erweckung. Im Spiel geht es mit der Not-Aus-Taste.")
+    Tip(lvOw, "Rechtsklick oder Doppelklick: Titel ändern. Auch verstecken, an eine Instanz binden oder beenden.")
+    Tip(ob4, "Zeigt auch versteckte Fenster und solche ohne eigenes Symbol in der Taskleiste.")
+    Tip(lbVersion, "Klicken: nach einer neuen Version suchen.")
+    Tip(btnOvErw, "Startet oder stoppt die Erweckung mit den eingestellten Zielen.")
+    Tip(btnOvSeq, "Drückt die Tasten der gewählten Instanz von oben nach unten und beginnt wieder von vorn.")
+    for o in ovCells
+        Tip(o.go, "Starten oder stoppen.")
+    for o in ovKeys {
+        Tip(o.key, "Taste, z. B. F5, 1 oder Space. Gilt auch auf „Tasten“.")
+        Tip(o.delay, "Pause nach dieser Taste.")
+        Tip(o.hold, "So lange wird die Taste gehalten, in Millisekunden. Leer = kurz antippen.")
+        Tip(o.unit, "Umschalten: Millisekunden oder Sekunden.")
+    }
+    ; Makro & Clicker
+    Tip(btnRec, "Nimmt Tasten und Mausklicks mit Position und Wartezeit auf.`nNochmal drücken beendet die Aufnahme.")
+    Tip(btnRun, "Spielt das Makro der eingeschalteten Instanzen ab.")
+    Tip(edLoops, "So oft läuft das Makro. 0 = bis du stoppst.")
+    Tip(stepTypeBtn, "Was der Schritt tut.")
+    Tip(edDetail, "Taste (z. B. F5) oder Position (z. B. 500,300).`nF2 trägt die aktuelle Mausposition ein.")
+    Tip(edHold, "So lange wird gedrückt gehalten, in Millisekunden.")
+    Tip(edDelay, "Pause nach dem Schritt, in Millisekunden.")
+    TipBy(2, "＋ Neu", "Hängt den Schritt ans Ende an.")
+    TipBy(2, "✓ Ändern", "Übernimmt die Felder in den markierten Schritt.")
+    TipBy(2, "Alles löschen", "Löscht alle Schritte dieser Instanz.")
+    Tip(tg["recmove"], "Zeichnet auch den Weg der Maus auf. Ergibt sehr viele Schritte.")
+    Tip(groups["cmode"][1], "Klickt, solange du die Taste gedrückt hältst.")
+    Tip(groups["cmode"][2], "Einmal drücken startet, nochmal drücken stoppt.")
+    Tip(groups["cpos"][1], "Klickt dort, wo die Maus gerade ist.`nIm Hintergrund: dort, wo sie beim Start im Spiel stand.")
+    Tip(groups["cpos"][2], "Klickt immer an derselben Stelle.")
+    Tip(btnPickPos, "Stelle festlegen: hier drücken, dann ins Spiel klicken.")
+    Tip(edCps, "Klicks pro Sekunde. Rechnet sich mit dem Intervall um.")
+    Tip(edMs, "Abstand zwischen zwei Klicks in Millisekunden.")
+    Tip(edCHold, "So lange bleibt die Maustaste unten, in Millisekunden.")
+    Tip(tg["var"], "Abstände schwanken zufällig um bis zu 20 %.")
+    Tip(tg["unl"], "So schnell es geht. Im Hintergrund etwa 25 Klicks pro Sekunde.")
+    ; Einstellungen
+    Tip(groups["inmode"][1], "Echte Maus und Tastatur. Ist ein Fenster gewählt, nur solange es vorne ist.")
+    Tip(groups["inmode"][2], "Klickt und tippt nur im Spielfenster, du kannst nebenher arbeiten.")
+    Tip(groups["inmode"][3], "Holt das Spiel für jeden Klick kurz nach vorne und geht wieder zurück.")
+    Tip(groups["msgsend"][1], "Normal. Legt die Eingabe in die Warteschlange des Spiels.")
+    Tip(groups["msgsend"][2], "Wartet, bis das Spiel die Eingabe verarbeitet hat.`nAusprobieren, wenn Tasten im Hintergrund nicht ankommen.")
+    Tip(groups["msgtarget"][1], "Schickt Eingaben an das Spielfenster selbst.")
+    Tip(groups["msgtarget"][2], "Schickt Eingaben an das angeklickte Unterfenster, falls das Spiel eines hat.")
+    Tip(edBgDelay, "So lange wird im Hintergrund mindestens gedrückt gehalten. 50 hat sich bewährt.")
+    Tip(tg["keepact"], "Meldet dem Spiel beim ersten Tastendruck, es sei aktiv.`nAusprobieren, wenn Tasten im Hintergrund nicht ankommen.")
+    Tip(edGameExe, "Programmname des Spiels für das automatische Zuordnen, z. B. Spiel.exe.")
+    TipBy(4, "Von Inst.", "Übernimmt das Programm des Fensters der gewählten Instanz.")
+    Tip(tg["autowin"], "Verteilt neue Spielfenster von selbst auf die Instanzen.")
+    Tip(tg["mguard"], "Solange deine Maus im Spielfenster ist, warten die Klicks. Tasten laufen weiter.")
+    Tip(edFirstDelay, "Wartezeit nach dem START-Knopf, damit du ins Spiel wechseln kannst.")
+    Tip(edStopMin, "Stoppt nach so vielen Minuten von selbst. Leer = nie.")
+    Tip(edStartAt, "Uhrzeit, zu der der START-Knopf loslegt, z. B. 21:30. Leer = sofort.")
+    Tip(tg["minimize"], "Beim Start verschwindet das Fenster und nur die kleine Maske bleibt.")
+    Tip(tg["apause"], "Pausiert, während du im Spiel tippst, damit nichts im Chat landet.")
+    Tip(edPauseMs, "So lange nach deiner letzten Taste geht es weiter, in Millisekunden.")
+    Tip(edExc, "Tasten, die nicht als Tippen zählen, mit Leerzeichen getrennt, z. B. w a s d.")
+    ; Tasten & Klicks
+    Tip(btnSeq, "Drückt die Tasten von oben nach unten und beginnt wieder von vorn.")
+    Tip(edRounds, "So oft wird die Liste durchlaufen. 0 = bis du stoppst.")
+    Tip(btnSgl, "Drückt eine einzelne Taste in festem Abstand, zusätzlich zur Liste.")
+    Tip(btnPtShow, "Zeigt die Punkte als Nummern auf dem Bildschirm.")
+    Tip(btnPtOn, "Klickt die Punkte von oben nach unten und beginnt wieder von vorn.")
+    Tip(edPtRounds, "So oft wird die Liste durchlaufen. 0 = bis du stoppst.")
+    for c in rowFor
+        Tip(c, "Hält die Taste dauerhaft gedrückt, bis du stoppst.")
+    for c in rowUnit
+        Tip(c, "Umschalten: Millisekunden oder Sekunden.")
+    for c in ptUnit
+        Tip(c, "Umschalten: Millisekunden oder Sekunden.")
+    for c in rowHold
+        Tip(c, "So lange wird die Taste gehalten, in Millisekunden. Leer = kurz antippen.")
+    for c in ptBtn
+        Tip(c, "Umschalten: links, rechts oder mittlere Maustaste.")
+    TipBy(5, "⌖ Setzen", "Drücken, dann im Spiel auf den Punkt klicken.")
+    ; Instanzen
+    TipBy(8, "⚙ Auto-Zuordnen", "Verteilt die offenen Spielfenster auf die Instanzen.")
+    TipBy(8, "⌖", "Drücken, dann ins Spielfenster klicken.")
+    for r in mRows {
+        Tip(r["sk"], "Eigene Starttaste für diese Instanz. Esc löscht sie.")
+        Tip(r["xk"], "Eigene Stopptaste für diese Instanz. Esc löscht sie.")
+        Tip(r["go"], "Nur diese Instanz starten oder stoppen.")
+    }
+    ; Erweckung
+    Tip(groups["erwart"][1], "Liest nur [Awakened Bonus]: keine Slots, Critical Power bis 15 und mehr.")
+    Tip(groups["erwart"][2], "Liest nur [Effect of Identification]: 2 bis 4 Slots, Critical Power 3 bis 11.")
+    Tip(groups["erwmode"][1], "Hält erst an, wenn alle eingeschalteten Ziele passen.")
+    Tip(groups["erwmode"][2], "Hält an, sobald so viele Ziele passen. Pflichtziele (!) müssen immer passen.")
+    Tip(tg["erwinf"], "Rollt bis zum Treffer, bis die Steine leer sind oder du stoppst.")
+    Tip(edErwWait, "Pause nach dem Klick, bevor der Tooltip gelesen wird.")
+    Tip(btnErwCh, "Wie selten deine Ziele sind, aus deinen eigenen Protokollen. Klicken für Einzelheiten.")
+    Tip(tg["erwbg"], "Rollt ohne deine Maus. Das Spiel darf verdeckt sein, aber nicht minimiert.")
+    Tip(btnErwRg, "Nachschlagen: kleinster und größter Wert jedes Stats.")
+    TipBy(10, "⌖  Kalibrieren", "Legt fest, wo der Enhance-Knopf und dein Item sind.`nNeu nötig, wenn das Spielfenster eine andere Größe hat.")
+    TipBy(10, "✓  Punkt übernehmen", "Beim Kalibrieren: merkt sich die Stelle unter der Maus (auch F9).")
+    TipBy(10, "🔍  Test", "Liest den Tooltip einmal, ohne zu klicken.")
+    TipBy(10, "◐  Hintergrund-Test", "Prüft ohne Klick, ob das Rollen im Hintergrund auf deinem PC geht.")
+    TipBy(10, "📋  Vorlage", "Setzt den üblichen Ablauf: Enhance klicken, warten, Item anfahren.")
+}
+
+; ============================================================================
+; Offene Fenster (Seite INSTANZEN): Titel ändern, verstecken, beenden
+; ============================================================================
+; alle Fenster, die in die Liste gehören: [{h, title, exe, pid, state}]
+OwCollect() {
+    all := sel["owall"], out := [], old := A_DetectHiddenWindows
+    DetectHiddenWindows true
+    list := WinGetList()
+    DetectHiddenWindows old
+    for h in list {
+        try {
+            if h = g.Hwnd || Erweckung.IsOwnWindow(h)
+                continue
+            vis := DllCall("IsWindowVisible", "ptr", h), mine := owHidden.Has(h)
+            title := OwText(h)
+            if !mine && !all && (!vis || title = "" || WinExStyleOf(h) & 0x80 || ErwBg.Cloaked(h))
+                continue
+            if !mine && (title = "" || (!vis && !DllCall("GetWindowTextLengthW", "ptr", h)))
+                continue
+            DllCall("GetWindowThreadProcessId", "ptr", h, "uint*", &pid := 0)
+            out.Push({h: h, title: title, exe: OwExe(pid), pid: pid,
+                state: !vis ? "versteckt" : DllCall("IsIconic", "ptr", h) ? "minimiert" : ""})
+        }
+    }
+    return out
+}
+
+; Titel lesen, ohne auf ein hängendes Programm zu warten
+OwText(h) {
+    buf := Buffer(1024, 0)
+    n := DllCall("InternalGetWindowText", "ptr", h, "ptr", buf, "int", 511)
+    return n ? StrGet(buf, n, "UTF-16") : ""
+}
+
+WinExStyleOf(h) {
+    return DllCall("GetWindowLongW", "ptr", h, "int", -20, "uint")
+}
+
+OwExe(pid) {
+    static cache := Map()
+    if !cache.Has(pid) {
+        nm := ""
+        try nm := ProcessGetName(pid)
+        cache[pid] := nm
+    }
+    return cache[pid]
+}
+
+OwSlot(h) {
+    s := ""
+    for sl in slots
+        if sl.hwnd = h
+            s .= (s = "" ? "" : ", ") sl.name
+    return s
+}
+
+; Liste auffrischen. Nur was sich geändert hat, damit Auswahl und Bildlauf stehen bleiben (manche Spiele schreiben
+; jede Sekunde die FPS in den Titel).
+OwRefresh(*) {
+    global owRows
+    if curPage != 8
+        return
+    list := OwCollect()
+    same := list.Length = owRows.Length
+    if same
+        for i, w in list
+            if w.h != owRows[i].h {
+                same := false
+                break
+            }
+    if !same {
+        ; sonst springt die Reihenfolge bei jedem Fensterwechsel: bekannte behalten ihren Platz, neue ans Ende
+        pos := Map(), kept := [], neu := []
+        for w in list
+            pos[w.h] := w
+        for w in owRows
+            if pos.Has(w.h)
+                kept.Push(pos.Delete(w.h))
+        for w in list
+            if pos.Has(w.h)
+                neu.Push(w)
+        for w in neu
+            kept.Push(w)
+        list := kept
+        same := list.Length = owRows.Length
+        if same
+            for i, w in list
+                same := same && w.h = owRows[i].h
+    }
+    if same {
+        for i, w in list
+            OwSetRow(i, w)
+        owRows := list
+        return
+    }
+    row := lvOw.GetNext(), keep := row && row <= owRows.Length ? owRows[row].h : 0
+    owRows := list
+    lvOw.Opt("-Redraw")
+    lvOw.Delete()
+    for i, w in list {
+        c := OwCols(w)
+        lvOw.Add(w.h = keep ? "Select Focus" : "", c*)
+    }
+    lvOw.Opt("+Redraw")
+    SetTxt(lbOwInfo, list.Length " Fenster   ·   Rechtsklick oder Doppelklick: Titel ändern")
+}
+
+OwCols(w) {
+    return [(owTitles.Has(w.h) ? "✎ " : "") w.title, w.exe, OwSlot(w.h), w.state, w.pid]
+}
+
+OwSetRow(i, w) {
+    c := OwCols(w)
+    loop 4
+        if lvOw.GetText(i, A_Index) != c[A_Index]
+            lvOw.Modify(i, "Col" A_Index, c[A_Index])
+}
+
+; ohne RegEx: die bricht bei manchen Zeichen in Fenstertiteln (z. B. Emojis) mit einem Fehler ab
+OwFlat(t) {
+    return StrReplace(StrReplace(StrReplace(t, "`r"), "`n", " "), "`t", " ")
+}
+
+; Titel ohne den Teil, der sich ständig ändert („… | FPS: 146“)
+OwStable(t) {
+    p := InStr(t, "FPS", , -1)
+    if !p
+        return t
+    rest := LTrim(SubStr(t, p + 3), " :")
+    return rest != "" && IsDigit(SubStr(rest, 1, 1)) ? RTrim(SubStr(t, 1, p - 1), " |–-:") : t
+}
+
+; ------------------------------------------------------------------ Titel
+OwSelected() {
+    row := lvOw.GetNext()
+    if !row || row > owRows.Length {
+        SetInfo("Erst ein Fenster in der Liste anklicken")
+        return ""
+    }
+    return owRows[row]
+}
+
+; false = Windows oder das Programm hat es nicht angenommen
+OwSetText(h, txt) {
+    res := 0
+    ok := DllCall("SendMessageTimeoutW", "ptr", h, "uint", 0xC, "ptr", 0, "wstr", txt, "uint", 2, "uint", 150, "uptr*", &res)
+    return ok && OwText(h) = txt
+}
+
+OwRename(*) {
+    w := OwSelected()
+    if !IsObject(w)
+        return
+    cur := owTitles.Has(w.h) ? owTitles[w.h].name : OwStable(w.title)
+    r := InputBox("Neuer Titel für dieses Fenster`n(" w.exe "):", "Titel ändern", "w360 h150", cur)
+    if r.Result = "OK"
+        OwApply(w.h, r.Value)
+}
+
+OwApply(h, txt) {
+    txt := SubStr(Trim(OwFlat(txt)), 1, 120)
+    if txt = ""
+        return false
+    if !DllCall("IsWindow", "ptr", h) {
+        SetInfo("Das Fenster gibt es nicht mehr")
+        OwRefresh()
+        return false
+    }
+    orig := owTitles.Has(h) ? owTitles[h].orig : OwText(h)
+    if !OwSetText(h, txt) && OwText(h) = orig {
+        SetInfo("Dieses Fenster lässt sich nicht umbenennen")
+        return false
+    }
+    DllCall("GetWindowThreadProcessId", "ptr", h, "uint*", &pid := 0)
+    owTitles[h] := {name: txt, orig: orig, pid: pid}
+    winAlias[h] := SubStr(txt, 1, 30)
+    SetTimer(OwKeep, 100)
+    OwChanged("Titel geändert: " txt)
+    return true
+}
+
+OwReset(*) {
+    w := OwSelected()
+    if !IsObject(w) || !owTitles.Has(w.h)
+        return
+    t := owTitles.Delete(w.h)
+    if winAlias.Has(w.h)
+        winAlias.Delete(w.h)
+    OwSetText(w.h, t.orig)
+    OwChanged("Titel zurückgesetzt: " t.orig)
+}
+
+; Programme, die ihren Titel selbst neu schreiben (z. B. mit FPS), bekommen unseren immer wieder
+OwKeep() {
+    gone := []
+    for h, t in owTitles {
+        if !OwSame(h, t.pid)
+            gone.Push(h)
+        else if OwText(h) != t.name && (!t.HasOwnProp("skip") || A_TickCount > t.skip)
+            if !OwSetText(h, t.name)
+                t.skip := A_TickCount + 2000          ; hängt gerade: nicht ständig darauf warten
+    }
+    for h in gone
+        owTitles.Delete(h)
+    if !owTitles.Count
+        SetTimer(OwKeep, 0)
+}
+
+; ist das noch dasselbe Fenster? (Windows vergibt Nummern neu)
+OwSame(h, pid) {
+    if !DllCall("IsWindow", "ptr", h)
+        return false
+    DllCall("GetWindowThreadProcessId", "ptr", h, "uint*", &now := 0)
+    return now = pid
+}
+
+OwChanged(msg) {
+    RefreshWindows()
+    OwRefresh()
+    SaveSession()
+    SetInfo(msg)
+}
+
+; ------------------------------------------------------------------ weitere Befehle
+OwFront(*) {
+    w := OwSelected()
+    if !IsObject(w)
+        return
+    OwShow(w.h)
+    try WinActivate("ahk_id " w.h)
+}
+
+; versteckte Fenster merkt sich Vendetta und zeigt sie beim Beenden wieder
+OwHide(*) {
+    w := OwSelected()
+    if !IsObject(w)
+        return
+    DllCall("GetWindowThreadProcessId", "ptr", w.h, "uint*", &pid := 0)
+    owHidden[w.h] := pid
+    DllCall("ShowWindowAsync", "ptr", w.h, "int", 0)
+    Sleep 80
+    OwChanged("Versteckt: " w.title "  ·  beim Beenden von Vendetta kommt es zurück")
+}
+
+OwShow(h) {
+    if owHidden.Has(h)
+        owHidden.Delete(h)
+    if !DllCall("IsWindowVisible", "ptr", h)
+        DllCall("ShowWindowAsync", "ptr", h, "int", 8)
+}
+
+OwShowSel(*) {
+    w := OwSelected()
+    if !IsObject(w)
+        return
+    OwShow(w.h)
+    Sleep 80
+    OwChanged("Wieder sichtbar: " w.title)
+}
+
+OwShowAll() {
+    for h, pid in owHidden.Clone()
+        if OwSame(h, pid)
+            DllCall("ShowWindowAsync", "ptr", h, "int", 8)
+}
+
+OwBind(i, *) {
+    w := OwSelected()
+    if !IsObject(w)
+        return
+    if slots[i].running || (clicking && i = curSlot) {
+        SetInfo("Erst stoppen, dann das Fenster wechseln")
+        return
+    }
+    BindWin(slots[i], w.h)
+    EnsureBgMode()
+    OwChanged(slots[i].name ": Fenster gebunden – " w.title)
+}
+
+OwKill(*) {
+    w := OwSelected()
+    if !IsObject(w)
+        return
+    if OwProtected(w.exe) {
+        SetInfo(w.exe " gehört zu Windows und wird nicht beendet")
+        return
+    }
+    if MsgBox("Programm wirklich beenden?`n`n" w.title "`n" w.exe "`n`nNicht Gespeichertes geht dabei verloren.", "Vendetta", "YesNo Icon! Default2") != "Yes"
+        return
+    if !OwSame(w.h, w.pid) {
+        SetInfo("Das Fenster gibt es nicht mehr")
+        OwRefresh()
+        return
+    }
+    try ProcessClose(w.pid)
+    ProcessWaitClose(w.pid, 2)
+    OwChanged(ProcessExist(w.pid) ? "Ließ sich nicht beenden: " w.exe : "Beendet: " w.exe)
+}
+
+OwProtected(exe) {
+    try return RegExMatch(exe, "i)^(|explorer|dwm|csrss|winlogon|wininit|services|lsass|smss|svchost|sihost|taskmgr|textinputhost|shellexperiencehost|startmenuexperiencehost|searchhost|applicationframehost|systemsettings)(\.exe)?$")
+}
+
+OwMenu(c, row, *) {
+    if !row
+        return
+    lvOw.Modify(0, "-Select"), lvOw.Modify(row, "Select Focus")
+    OwBuildMenu(row).Show()
+}
+
+OwBuildMenu(row) {
+    w := owRows[row], m := Menu(), b := Menu()
+    m.Add("Titel ändern …", OwRename)
+    m.Default := "Titel ändern …"
+    if owTitles.Has(w.h)
+        m.Add("Titel zurücksetzen", OwReset)
+    m.Add()
+    for i, sl in slots
+        b.Add(sl.name "`t" i, OwBind.Bind(i))
+    m.Add("An Instanz binden", b)
+    m.Add("Nach vorne holen", OwFront)
+    if DllCall("IsWindowVisible", "ptr", w.h)
+        m.Add("Verstecken", OwHide)
+    else
+        m.Add("Anzeigen", OwShowSel)
+    m.Add()
+    m.Add("Programm beenden …", OwKill)
+    return m
+}
+
+OwTick() {
+    if curPage = 8 && DllCall("IsWindowVisible", "ptr", g.Hwnd)
+        try OwRefresh()
+}
+
+; ============================================================================
+; Übersicht: Anzeige und Knöpfe
+; ============================================================================
+; was steht in welcher Karte? Instanzen der Reihe nach, der Clicker zuletzt. Passt nicht alles, führt die vorletzte weiter.
+OvKind(i) {
+    n := slots.Length
+    if n <= 5
+        return i <= n ? "slot" : i = n + 1 ? "click" : ""
+    return i <= 4 ? "slot" : i = 5 ? "more" : "click"
+}
+
+OvOpen(i, *) {
+    switch OvKind(i) {
+        case "slot":
+            SelectSlot(i)
+            ShowPage(slots[i].steps.Length ? 2 : 5)
+        case "more": ShowPage(8)
+        case "click": ShowPage(3)
+    }
+}
+
+OvGo(i, *) {
+    switch OvKind(i) {
+        case "slot": MultiGoStop(i)
+        case "more": ShowPage(8)
+        case "click": ClickerBtnToggle()
+    }
+    OvUpdate()
+}
+
+OvErwGo(*) {
+    ErwAction("run")
+}
+
+; setzt Text/Farbe nur, wenn sich etwas ändert (läuft 10x je Sekunde)
+OvCol(c, col) {
+    if !c.HasOwnProp("ovCol") || c.ovCol != col {
+        c.ovCol := col
+        c.SetFont("c" col)
+        DllCall("RedrawWindow", "Ptr", c.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x105)
+    }
+}
+
+OvBg(c, bg, fg) {
+    if c.bg != bg
+        SetColor(c, bg, fg)
+}
+
+; Karten, die es gerade nicht gibt, bleiben verborgen
+OvLayout() {
+    for i, o in ovCells {
+        on := curPage = 9 && OvKind(i) != ""
+        for c in o.all
+            if c.Visible != on
+                c.Visible := on
+    }
+}
+
+OvSlotText(sl, &state, &col) {
+    what := ""
+    if sl.steps.Length
+        what .= ", Makro" (sl.presetMacro != "" ? " " sl.presetMacro : "")
+    if sl.seqOn || sl.sglOn
+        what .= ", Tasten"
+    if sl.ptOn
+        what .= ", Klickpunkte"
+    col := COFF
+    if sl.running {
+        if IsObject(sl.hold) || IsPaused(sl)
+            state := "Pausiert, " PauseReason(sl), col := CYELLOW
+        else if sl.note != ""
+            state := "Wartet, " sl.note, col := CYELLOW
+        else
+            state := sl.steps.Length ? "Schritt " sl.curStep " von " sl.steps.Length : "läuft", col := CGREEN
+    } else if !sl.active
+        state := "ausgeschaltet"
+    else if what = ""
+        state := "nichts eingestellt"
+    else
+        state := "Bereit" (BgMode() ? (BgName(sl) = "" ? ", kein Fenster" : ", " BgName(sl)) : "")
+    return sl.name what
+}
+
+OvUpdate() {
+    if curPage != 9
+        return
+    OvLayout()
+    ; Erweckung
+    run := Erweckung.Running, r := erwChRes, p := IsObject(r) && !r.pending && r.rows.Length ? r.p : ""
+    SetTxt(ovErwT, run ? "Erweckung, Wurf " Max(erwRunNo, 1) : "Erweckung")
+    sofar := run && p != "" && p > 0 && erwRunNo ? 1 - (1 - p) ** erwRunNo : 0
+    SetTxt(ovErwR, p = "" ? "" : p <= 0 ? "so kam es bei diesem Item nie vor" : run ? ErwOdds(p) ", bis hier " ErwPct(sofar) : ErwOdds(p) ", im Schnitt " ErwDur(r.it.pace / p))
+    OvCol(ovErwR, p != "" && p <= 0 ? CREDTXT : CKEYTXT)
+    v := Round(sofar * 1000)
+    if ovErwP.Value != v
+        ovErwP.Value := v
+    SetTxt(ovErwB, IsObject(erwBest) ? (run ? "Bester Wurf: " : "Bester Wurf im letzten Lauf: ") erwBest.text "   (Wurf " erwBest.no ")" : "Bester Wurf: noch keiner")
+    goal := ""
+    for l in erwRows
+        if !ErwIsOff(l) && IsObject(t := ErwGoal(l))
+            goal .= (goal = "" ? "" : ", ") Erweckung.GoalShort(t)
+    SetTxt(ovErwG, goal = "" ? "Kein Ziel eingeschaltet" : "Gesucht: " goal)
+    st := StrSplit(lbErwStatus.Text, "`n", "`r")[1]
+    SetTxt(ovErwS, st)
+    OvCol(ovErwS, SubStr(st, 1, 1) = "⏸" ? CYELLOW : CMUTED)
+    SetTxt(btnOvErw, run ? "■  Stoppen" : "▶  Starten")
+    OvBg(btnOvErw, run ? CRUNBG : CACC, run ? CREDTXT : "04262C")
+    ; Instanzen und Clicker
+    for i, o in ovCells {
+        switch OvKind(i) {
+            case "slot":
+                txt := OvSlotText(slots[i], &state, &col), on := slots[i].running
+            case "more":
+                txt := "＋ " (slots.Length - 4) " weitere Instanzen", state := "unter „Instanzen“", col := COFF, on := false
+            case "click":
+                txt := "Clicker", on := clicking
+                col := clicking ? (SelSlot().note != "" ? CYELLOW : CGREEN) : COFF
+                state := clicking ? (SelSlot().note != "" ? "Wartet, " SelSlot().note : "läuft, " cps " Klicks/s") : "Bereit, " edClickKey.Value ", " (sel["unl"] ? "unbegrenzt" : edCps.Value "/s")
+            default: continue
+        }
+        SetTxt(o.t, StrReplace(ShortText(txt, 36), "&", "&&"))
+        SetTxt(o.s, StrReplace(ShortText(state, 44), "&", "&&"))
+        OvCol(o.s, col = CYELLOW ? CYELLOW : CMUTED)
+        OvCol(o.dot, col)
+        SetTxt(o.go, OvKind(i) = "more" ? "▸" : on ? "■" : "▶")
+        OvBg(o.go, on ? CRUNBG : CPANEL2, on ? CREDTXT : CTXT)
+    }
+    ; Tasten
+    SetTxt(ovKeyT, "Tasten von " ShortText(SelSlot().name, 22))
+    SetTxt(btnOvSeq, btnSeq.Text)
+    OvBg(btnOvSeq, SelSlot().seqOn ? CSEL : CPANEL2, CTXT)
+    for i, o in ovKeys
+        SetTxt(o.unit, rowUnit[i].Text)
+}
+
+; Felder aus der gewählten Instanz füllen
+OvKeysLoad() {
+    global ovSync
+    if !IsSet(ovKeys) || !IsObject(ovKeys)
+        return
+    ovSync := true
+    for i, o in ovKeys {
+        r := SelSlot().rows[i]
+        for f in ["key", "delay", "hold"]
+            if o.%f%.Value != r[f]
+                o.%f%.Value := r[f]
+    }
+    ovSync := false
+}
+
+; Änderung hier gilt sofort auch auf „Tasten & Klicks“
+OvKeyChange(i, f, ctrl, *) {
+    if ovSync
+        return
+    v := Trim(ctrl.Value)
+    if slots[curSlot].rows[i][f] = v
+        return
+    slots[curSlot].rows[i][f] := v
+    c := f = "key" ? rowKey[i] : f = "delay" ? rowDelay[i] : rowHold[i]
+    if c.Value != v
+        c.Value := v
+}
+
+; ------------------------------------------------------------------ bester Wurf des Laufs
+ErwThrow(no, e, texts) {
+    global erwBest
+    score := 0, txt := ""
+    for x in e.goals {
+        t := x.t, v := RegExMatch(x.show, "-?\d+(\.\d+)?", &m) ? Number(m[0]) : ""
+        if x.state = "hit"
+            score += 10
+        else if v != "" && x.state != "none" && t.op != "<=" {
+            lo := IsObject(t.stat) && IsObject(s := Erweckung.Span(t.stat, erwArt)) ? s[1] : 0
+            if t.val > lo
+                score += Max(0, Min(0.99, (v - lo) / (t.val - lo)))
+        }
+        if x.state = "none" || (v = "" && !IsObject(t.skills)) || (IsObject(t.skills) && x.state != "hit")
+            continue
+        txt .= (txt = "" ? "" : ", ") (Erweckung.IsSlotTarget(t) ? v " Slots" : IsObject(t.skills) ? x.show : Erweckung.GoalName(t) " " StrReplace(x.show, "?"))
+    }
+    if no = 1 || !IsObject(erwBest) || no < erwBest.last || score > erwBest.score
+        erwBest := {no: no, score: score, text: txt = "" ? "nichts davon" : txt, last: no}
+    else
+        erwBest.last := no
 }

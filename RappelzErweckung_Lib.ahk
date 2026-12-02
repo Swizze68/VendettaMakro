@@ -60,6 +60,7 @@ class Erweckung {
 
     ; ------------------------------------------------------------------ Setup
     static OnLog := ""                  ; Zeile fürs Log-Feld
+    static OnThrow := ""                ; jeder gewertete Wurf (Nummer, Ergebnis, Lesungen), nur zur Anzeige
     static HoverCnt := 0, TipMs := 0    ; Anfahrten und Zeit bis zum Tooltip beim laufenden Wurf
 
     static Init(iniPath, logDir := "") {
@@ -2998,6 +2999,8 @@ AutoHoehe=800
                     this.Dev.Worked(texts, prevTexts)
                 prevTexts := texts
                 e := this.Evaluate(texts, targets)
+                if this.OnThrow
+                    try this.OnThrow.Call(no, e, texts)
                 entry := "[" no "] " e.summary (e.ok ? "  -> TREFFER" : e.unsure ? "  -> UNKLAR, angehalten" : "  -> weiter")
                     . (r.hovers ? "   (Tooltip nach " r.hovers "x Neuanfahren)" : "")
                     . "`n"

@@ -4,11 +4,17 @@ Makro-Tool (AutoHotkey v2): Makro-Recorder, Auto-Clicker, Tasten-Reihen,
 Klickpunkte, mehrere Spielinstanzen gleichzeitig und Rappelz Erweckung
 (rollt Stats, Slots und Skills bis zum Zielwert).
 
+- **Im Hintergrund:** Makro, Clicker, Tasten und Klickpunkte arbeiten nur im gewählten
+  Spielfenster, Maus und Tastatur bleiben frei. Mehrere Instanzen und die Erweckung laufen gleichzeitig.
+- **Übersicht:** zeigt auf einen Blick, was gerade läuft, mit Start und Stopp je Instanz.
+- **Erweckung:** Zielliste mit Min/Max, Log, Chancen aus den eigenen Protokollen, bester Wurf.
+- **Offene Fenster:** Titel ändern (bleibt auch, wenn das Spiel ihn ständig neu schreibt), verstecken, binden.
+
 ## Download
 
 Die fertige `Vendetta.exe` liegt unter **Releases**.
 Vendetta prüft beim Start selbst, ob es eine neuere Version gibt, und zeigt
-dann oben rechts den Knopf „Neues Update verfügbar“.
+dann oben den Knopf „Neues Update verfügbar“.
 
 ## Dateien
 
