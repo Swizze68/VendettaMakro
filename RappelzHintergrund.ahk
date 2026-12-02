@@ -31,8 +31,10 @@ class ErwBg {
         E.MousePos(&mx, &my)
         this.Home := [mx, my]
         try r := this.Steps()
-        catch as err
+        catch as err {
             r := {code: "fehler", msg: "Fehler: " err.Message " (" err.What ", Zeile " err.Line ")"}
+            E.Fail(err, "Hintergrund-Test")
+        }
         this.LetGo()
         this.CoverOff()
         if this.Moved
@@ -647,8 +649,10 @@ class ErwHg {
         E := this.E, why := ""
         this.Last := true
         try why := this.Prepare()
-        catch as err
+        catch as err {
             why := "Fehler: " err.Message
+            E.Fail(err, "Hintergrund-Start")
+        }
         if (why = "" && !E.StopReq) {
             E.StartDelay := 0
             E._Run()

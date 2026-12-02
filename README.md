@@ -7,8 +7,11 @@ Klickpunkte, mehrere Spielinstanzen gleichzeitig und Rappelz Erweckung
 - **Im Hintergrund:** Makro, Clicker, Tasten und Klickpunkte arbeiten nur im gewählten
   Spielfenster, Maus und Tastatur bleiben frei. Mehrere Instanzen und die Erweckung laufen gleichzeitig.
 - **Übersicht:** zeigt auf einen Blick, was gerade läuft, mit Start und Stopp je Instanz.
-- **Erweckung:** Zielliste mit Min/Max, Log, Chancen aus den eigenen Protokollen, bester Wurf.
+- **Erweckung:** Zielliste mit Min/Max (bei der Erweckung zählt die Summe gleicher Stats), Log, Chancen aus den eigenen
+  Protokollen, bester Wurf. Erweckung und Identifikation lesen jeweils nur ihre eigene Spalte im Tooltip.
 - **Offene Fenster:** Titel ändern (bleibt auch, wenn das Spiel ihn ständig neu schreibt), verstecken, binden.
+- **Tasten-Test:** prüft am Spielbild, ob Tasten im Hintergrund im Spiel ankommen, und findet die passende Einstellung.
+- **Fehlerprotokoll:** Fehler stehen mit Uhrzeit, Seite und dem, was gerade lief, in `Vendetta_Fehler.txt`.
 
 ## Download
 

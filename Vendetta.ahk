@@ -20,11 +20,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 2.0.0
+;@Ahk2Exe-SetVersion 2.3.0
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "2.0.0"
+APPVERSION := "2.3.0"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -34,6 +34,7 @@ SetWinDelay -1
 CoordMode "Mouse", "Screen"
 DllCall("winmm\timeBeginPeriod", "UInt", 1)
 OnExit(ExitHandler)
+OnError(ErrUnhandled)          ; Fehlerprotokoll Vendetta_Fehler.txt (siehe ErrLog)
 
 ; --- Als Administrator neu starten (noetig, damit Eingaben im Spiel ankommen) ---
 if !A_IsAdmin {
@@ -955,6 +956,7 @@ Lbl(4, 104, 334, 130, "Start um (HH:MM)")
 edStartAt := Edt(4, 238, 335, 62, "")
 btnTop := Btn(4, 104, 372, 296, 26, "☐ Immer im Vordergrund", ToggleTop, CPANEL2)
 Toggle(4, "minimize", "Beim Start zum Icon verkleinern", 104, 404, 296, 26, true)
+btnErrLog := Btn(4, 104, 438, 296, 26, "Fehlerprotokoll öffnen", ErrOpen)
 
 g.SetFont("s9 c" CTXT)
 Lbl(4, 432, 134, 296, "Eingabe-Modus", CMUTED, 20)
@@ -988,6 +990,18 @@ Btn(4, 760, 312, 170, 28, "Erkennung testen", TestTyping)
 Lbl(4, 760, 354, 296, "Tippen: pausiert bei jeder Taste", CMUTED, 20)
 Lbl(4, 760, 374, 296, "Chat (Enter): Enter = Pause", CMUTED, 20)
 Lbl(4, 760, 394, 296, "Beides: beides kombiniert", CMUTED, 20)
+
+; Tasten-Test: schickt eine Taste im Hintergrund und vergleicht das Spielbild vorher und nachher (KeyTest)
+Frame(4, 92, 482, 976, 146, "TASTEN-TEST IM HINTERGRUND")
+Lbl(4, 104, 520, 50, "Taste")
+edTestKey := Edt(4, 158, 521, 60, "", true)
+Btn(4, 224, 518, 100, 28, "Wählen", ChooseTestKey)
+btnKeyTest := Btn(4, 332, 518, 196, 28, "⌨  Taste testen", KeyTest)
+Lbl(4, 548, 516, 508, "Schickt die Taste im Hintergrund an das Spiel der gewählten Instanz", CMUTED, 18)
+Lbl(4, 548, 534, 508, "und vergleicht das Spielbild vorher und nachher.", CMUTED, 18)
+Lbl(4, 104, 558, 952, "Am besten eine Taste, die im Spiel ein Fenster öffnet (z. B. Inventar). Sie wird zweimal gedrückt, damit es wieder zugeht.", CMUTED, 20)
+lbKeyTest := Lbl(4, 104, 588, 952, "Noch nicht getestet.", CMUTED, 26)
+ktBusy := false, ktStop := false, ktVar := ""
 
 ; ============================================================================
 ; Seite 5: TASTEN & KLICKS (links Tasten, Mitte Maske, rechts Klickpunkte) - pro Instanz
@@ -1279,11 +1293,10 @@ Lbl(10, 936, 150, 30, "Max", CMUTED, 28)
 edErwHi := Edt(10, 966, 153, 46, "")
 Btn(10, 1020, 150, 112, 28, "＋ Hinzufügen", ErwAddTarget)
 erwText := false, erwRows := []
-lvErw := Reg(10, g.Add("ListView", Format("x604 y184 w528 h96 -Multi -Hdr -E0x200 +LV0x10000 Background{} c{}", CROW, CTXT), ["", "Stat", "Bereich", "Chance"]))
-lvErw.ModifyCol(1, 28), lvErw.ModifyCol(2, 292), lvErw.ModifyCol(3, 96), lvErw.ModifyCol(4, "88 Right")
+lvErw := Reg(10, g.Add("ListView", Format("x604 y184 w528 h96 -Multi -Hdr -E0x200 +LV0x10000 Background{} c{}", CROW, CTXT), ["Stat", "Bereich", "Chance"]))
+lvErw.ModifyCol(1, 320), lvErw.ModifyCol(2, 96), lvErw.ModifyCol(3, "88 Right")
 DarkCtl(lvErw, "DarkMode_Explorer")
 lvErw.OnEvent("Click", ErwRowClick)
-lvErw.OnEvent("DoubleClick", ErwRowDouble)
 lvErw.OnEvent("ContextMenu", ErwRowMenu)
 lvErw.OnNotify(-12, ErwRowDraw)
 lvErw.OnNotify(-155, ErwRowKey)
@@ -3061,6 +3074,7 @@ DoStartCurrent() {
 
 StopAll(*) {
     global clicking
+    global ktStop := true          ; bricht auch einen laufenden Tasten-Test ab
     SetTimer(DoStartCurrent, 0)
     SetTimer(StartClicker, 0)
     SetTimer(StopAll, 0)
@@ -3108,6 +3122,10 @@ TaskCount(sl, mode) {
 LaunchTasks(sl, mode) {
     global bgWhy
     bgWhy := ""
+    if ktBusy {
+        bgWhy := "Erst den Tasten-Test abwarten (oder abbrechen)"
+        return 0
+    }
     if sl.tasks > 0
         return 0
     n := TaskCount(sl, mode)
@@ -3304,7 +3322,7 @@ ClickerUp(*) {
 
 StartClicker() {
     global clicking, clickCount, totalKeys, totalClicks
-    if clicking || recording || AnyRunning()
+    if clicking || recording || AnyRunning() || ktBusy
         return
     sl := SelSlot()
     act := sel["cact"]
@@ -4571,6 +4589,333 @@ EnsureBgMode() {
 }
 
 ; ============================================================================
+; Tasten-Test (Einstellungen): schickt eine Taste im Hintergrund an das Spiel der gewählten Instanz und vergleicht
+; das Spielbild vorher und nachher. Kommt nichts an, werden die anderen Arten probiert (Post/Send, Aktiv halten, Ziel).
+; Wartet mit Sleep, deshalb nur, wenn sonst nichts läuft; Starts sind solange gesperrt (ktBusy).
+; Die Einstellungen werden nie umgestellt, der Test reicht seine Art über ktVar an BgIn weiter.
+; ============================================================================
+KtSend() => IsObject(ktVar) ? ktVar.send : sel["msgsend"]
+KtTarget() => IsObject(ktVar) ? ktVar.target : sel["msgtarget"]
+KtKeep() => IsObject(ktVar) ? ktVar.keep : sel["keepact"]
+
+ChooseTestKey(*) {
+    if ktBusy
+        return
+    ChooseInto(edTestKey)
+    SaveSession()
+}
+
+KeyTest(*) {
+    global ktBusy, ktStop
+    if ktBusy {                       ; nochmal klicken = abbrechen
+        ktStop := true
+        return
+    }
+    if AnyRunning() || clicking || recording || Erweckung.Running {
+        KtShow("Erst alles stoppen, dann testen.", CYELLOW)
+        return
+    }
+    key := Trim(edTestKey.Value)
+    if key = "" || !GetKeyVK(key) {
+        ChooseInto(edTestKey)
+        key := Trim(edTestKey.Value)
+        if key = "" || !GetKeyVK(key) {
+            KtShow("Erst eine Taste wählen (am besten eine, die im Spiel ein Fenster öffnet).", CYELLOW)
+            return
+        }
+        SaveSession()
+    }
+    sl := SelSlot()
+    if (why := BgReady(sl)) != "" {
+        KtShow(why, CYELLOW)
+        return
+    }
+    if DllCall("IsIconic", "ptr", sl.hwnd) {
+        KtShow("Das Spiel ist minimiert – bitte wiederherstellen (darf verdeckt sein).", CYELLOW)
+        return
+    }
+    ktBusy := true, ktStop := false
+    SetTxt(btnKeyTest, "■  Abbrechen")
+    r := ""
+    try r := KtRun(sl, key)
+    catch as e
+        r := {ok: false, stop: false, v: "", msg: "Fehler beim Test: " e.Message, short: "⚠  Fehler beim Test: " e.Message}
+    ktBusy := false
+    SetTxt(btnKeyTest, "⌨  Taste testen")
+    KtShow(r.short, r.ok ? CGREEN : r.stop ? CMUTED : CREDTXT)
+    if r.stop
+        return
+    if r.ok && !KtIsCur(r.v) {
+        if MsgBox(r.msg "`n`nDiese Einstellung übernehmen?", "Vendetta – Tasten-Test", "YesNo Iconi") = "Yes" {
+            KtApply(r.v)
+            KtShow(r.short "  ·  übernommen", CGREEN)
+        }
+    } else
+        MsgBox(r.msg, "Vendetta – Tasten-Test", r.ok ? "Iconi" : "Icon!")
+}
+
+KtShow(txt, col := "") {
+    SetTxt(lbKeyTest, txt)
+    OvCol(lbKeyTest, col = "" ? CTXT : col)
+    SetInfo("Tasten-Test: " txt)
+}
+
+KtRun(sl, key) {
+    vars := KtVariants(sl), lines := [], rough := false, maybe := ""
+    loop 3 {                          ; das erste Bild eines Fensters ist manchmal leer
+        if IsObject(seen := KtShot(sl.hwnd))
+            break
+        Sleep 200
+    }
+    if !IsObject(seen)
+        return KtManual(sl, key, vars)
+    for i, v in vars {
+        if KtAbort()
+            return KtStopped()
+        KtShow("Teste " i " von " vars.Length ":   " KtName(v) "  …")
+        r := KtWith(v, KtTry.Bind(sl, key))
+        if r.stop
+            return KtStopped()
+        if r.lost
+            return {ok: false, stop: false, v: "", short: "⚠  Spielbild nicht mehr lesbar",
+                msg: "Das Spielbild war plötzlich nicht mehr lesbar (Spiel minimiert oder geschlossen?). Bitte nochmal testen."}
+        rough := rough || r.ctl >= 3
+        if r.maybe && maybe = ""
+            maybe := v
+        lines.Push((r.found ? "✓  " : "–   ") KtName(v) ":   " (r.found ? "angekommen" : r.maybe ? "Bild verändert, aber nicht wieder zurück" : "keine Änderung")
+            . "   (neu: " KtPct(r.sig / 144) " des Bilds, ohne Taste: " KtPct(r.ctl / 144) (r.back = "" ? "" : ", danach zurück: " KtPct(r.back)) ")")
+        if r.found {
+            msg := "Die Taste „" key "“ kam im Hintergrund an.`n`nDas Spielbild hat sich nach dem Drücken deutlich verändert (" KtPct(r.sig / 144) " der Fläche)"
+                . " und ist beim zweiten Drücken wieder zurückgegangen."
+                . "`n`nGeklappt hat:   " KtName(v)
+            if !KtIsCur(v)
+                msg .= "`nDeine Einstellung:   " KtName(vars[1]) "   (kam nicht an)"
+            if !BgMode()
+                msg .= "`n`n„Hintergrund“ ist gerade aus. Oben rechts einschalten, dann arbeiten Makro, Clicker und Tasten so."
+            return {ok: true, stop: false, v: v, msg: msg KtLines(lines), short: "✓  „" key "“ kam an   ·   " KtName(v)}
+        }
+    }
+    if maybe != "" {
+        msg := "Bei " KtName(maybe) " hat sich das Spielbild verändert, ist beim zweiten Drücken aber nicht wieder zurückgegangen."
+            . " Ob das die Taste war oder etwas anderes im Spiel, ist deshalb nicht sicher."
+            . "`n`nBitte mit einer Taste testen, die ein Fenster auf- und wieder zumacht (z. B. Inventar), und im Spiel still stehen."
+        return {ok: false, stop: false, v: "", msg: msg KtLines(lines), short: "⚠  „" key "“: unsicher – Bild verändert, aber nicht wieder zurück"}
+    }
+    msg := "Bei keiner Art hat sich das Spielbild sichtbar verändert.`n`nMögliche Gründe:"
+        . "`n•  Die Taste öffnet im Spiel nichts Sichtbares. Nimm eine, die ein Fenster öffnet (z. B. Inventar)."
+        . "`n•  Im Spiel ist gerade ein Chat- oder Eingabefeld offen."
+        . "`n•  Das Spiel nimmt im Hintergrund keine Tasten an. Dann bleibt nur „Kurz aktivieren“ (Eingabe-Modus)."
+    if rough
+        msg .= "`n`nDas Bild war sehr unruhig (Figur oder Kamera hat sich bewegt). Bitte im Spiel still stehen und nochmal testen."
+    return {ok: false, stop: false, v: "", msg: msg KtLines(lines), short: "⚠  „" key "“: keine Änderung im Spielbild" (rough ? " (Bild war unruhig)" : "")}
+}
+
+; Spielbild nicht lesbar (schwarz/einfarbig): der Nutzer schaut selbst hin
+KtManual(sl, key, vars) {
+    for i, v in vars {
+        if KtAbort()
+            return KtStopped()
+        KtShow("Teste " i " von " vars.Length ":   " KtName(v) "  – bitte ins Spiel schauen")
+        KtWith(v, KtPressRest.Bind(sl, key))
+        a := MsgBox("Vendetta kann das Spielbild nicht lesen, bitte selbst hinschauen.`n`nGerade wurde „" key "“ geschickt (" KtName(v) ").`n`nHat sich im Spiel etwas geöffnet?",
+            "Vendetta – Tasten-Test", "YesNoCancel Icon?")
+        if a = "Cancel" || KtAbort()
+            return KtStopped()
+        if a = "Yes" {
+            KtWith(v, KtPressRest.Bind(sl, key))        ; wieder zu
+            msg := "Die Taste „" key "“ kam im Hintergrund an (von dir bestätigt).`n`nGeklappt hat:   " KtName(v)
+            if !KtIsCur(v)
+                msg .= "`nDeine Einstellung:   " KtName(vars[1])
+            return {ok: true, stop: false, v: v, msg: msg, short: "✓  „" key "“ kam an   ·   " KtName(v) "   (selbst geprüft)"}
+        }
+    }
+    return {ok: false, stop: false, v: "", short: "⚠  „" key "“ kam bei keiner Art an",
+        msg: "Bei keiner Art hat sich im Spiel etwas getan.`n`nNimm eine Taste, die ein Fenster öffnet (z. B. Inventar). Klappt es dann auch nicht,`nnimmt das Spiel im Hintergrund keine Tasten an – dann bleibt nur „Kurz aktivieren“ (Eingabe-Modus)."}
+}
+
+; eine Art testen: vorher zweimal zwei Bilder (Ruhe), Taste, zwei Bilder; kam sie an, nochmal drücken (wieder zu)
+KtTry(sl, key) {
+    h := sl.hwnd, r := {found: false, maybe: false, sig: 0, ctl: 0, back: "", stop: false, lost: false}
+    try {
+        a1 := KtShot(h), Sleep(150), a2 := KtShot(h), Sleep(500), a3 := KtShot(h), Sleep(150), a4 := KtShot(h)
+        if r.stop := KtAbort()
+            return r
+        if !(IsObject(a1) && IsObject(a2) && IsObject(a3) && IsObject(a4)) {
+            r.lost := true
+            return r
+        }
+        r.ctl := KtNew([a1, a2], a3, a4)
+        KtPress(sl, key)
+        Sleep(500), c1 := KtShot(h), Sleep(150), c2 := KtShot(h)
+        if !(IsObject(c1) && IsObject(c2)) {
+            r.lost := true
+            return r
+        }
+        r.sig := KtNew([a3, a4], c1, c2, &idx)
+        if r.sig < 2 {                                ; ab und zu liefert Windows ein veraltetes Bild: nochmal zwei nehmen
+            Sleep(150), c3 := KtShot(h), Sleep(150), c4 := KtShot(h)
+            if IsObject(c3) && IsObject(c4) && (more := KtNew([a3, a4], c3, c4, &idx2)) > r.sig
+                r.sig := more, idx := idx2
+        }
+        if r.sig >= 2 && r.sig >= 2 * r.ctl + 2 {
+            KtPress(sl, key), Sleep(600)              ; nochmal: muss wieder zugehen
+            loop 2 {                                  ; auch hier kann ein Bild veraltet sein
+                if IsObject(d := KtShot(h)) && (bk := KtBack(idx, d, a4)) != "" && (r.back = "" || bk > r.back)
+                    r.back := bk
+                if r.back != "" && r.back >= 0.5
+                    break
+                Sleep 250
+            }
+            ; erst wenn das Bild auch wieder zurückgeht, war es sicher die Taste (und kein Hinweis, der zufällig aufging)
+            r.found := r.back != "" && r.back >= 0.5
+            r.maybe := !r.found
+        }
+    } finally {
+        BgIn.Rest(sl)
+    }
+    r.stop := KtAbort()
+    return r
+}
+
+KtPress(sl, key) {
+    if w := BgIn.Wake(sl)
+        Sleep w
+    BgIn.Key(sl, key, "down")
+    Sleep Max(BgIn.HoldMs(), 50)
+    BgIn.Key(sl, key, "up")
+}
+
+KtPressRest(sl, key) {
+    KtPress(sl, key)
+    Sleep 150
+    BgIn.Rest(sl)
+}
+
+KtWith(v, fn) {
+    global ktVar := v
+    try {
+        return fn()
+    } finally {
+        ktVar := ""
+    }
+}
+
+; Stichprobe des Spielbilds (128 x 72 Punkte); "" = nicht lesbar (schwarz oder einfarbig)
+KtShot(h) {
+    static GW := 128, GH := 72
+    if !DllCall("IsWindow", "ptr", h) || DllCall("IsIconic", "ptr", h)
+        return ""
+    WinGetClientPos(, , &cw, &ch, "ahk_id " h)
+    if cw < 40 || ch < 40
+        return ""
+    gr := ErwBg.Grab(h, ErwHg.Kind, [0, 0, cw, ch])
+    b := Buffer(GW * GH * 4), cols := Map()
+    loop GH {
+        y := (ch * (2 * A_Index - 1)) // (2 * GH), row := (A_Index - 1) * GW
+        loop GW {
+            c := NumGet(gr.bits, (y * cw + (cw * (2 * A_Index - 1)) // (2 * GW)) * 4, "uint") & 0xFFFFFF
+            NumPut("uint", c, b, (row + A_Index - 1) * 4)
+            if cols.Count < 8
+                cols[c] := 1
+        }
+    }
+    ErwBg.Free(gr)
+    return cols.Count < 4 ? "" : b
+}
+
+KtDiff(a, b) => Abs((a >> 16) - (b >> 16)) + Abs(((a >> 8) & 255) - ((b >> 8) & 255)) + Abs((a & 255) - (b & 255))
+
+; Wie viele der 144 Felder (je 8 x 8 Punkte) sind fast ganz neu: nachher ruhig (c1 = c2) und anders als jedes Bild vorher.
+; So sieht ein geöffnetes Fenster im Spiel aus. Bewegtes (Figuren, Wasser) ist nachher nicht ruhig oder nur verstreut
+; neu und füllt deshalb kein Feld. idx = die neuen Punkte in diesen Feldern.
+KtNew(bef, c1, c2, &idx := "") {
+    static GW := 128, GH := 72, CS := 8
+    mark := Buffer(GW * GH, 0), idx := []
+    loop GW * GH {
+        o := (A_Index - 1) * 4, a := NumGet(c1, o, "uint")
+        if KtDiff(a, NumGet(c2, o, "uint")) > 24
+            continue
+        fresh := true
+        for b in bef
+            if KtDiff(a, NumGet(b, o, "uint")) <= 48 {
+                fresh := false
+                break
+            }
+        if fresh
+            NumPut("uchar", 1, mark, A_Index - 1)
+    }
+    cells := 0
+    loop GH // CS {
+        cy := (A_Index - 1) * CS
+        loop GW // CS {
+            cx := (A_Index - 1) * CS, n := 0
+            loop CS {
+                p := (cy + A_Index - 1) * GW + cx
+                loop CS
+                    n += NumGet(mark, p + A_Index - 1, "uchar")
+            }
+            if n < CS * CS * 0.7
+                continue
+            cells++
+            loop CS {
+                p := (cy + A_Index - 1) * GW + cx
+                loop CS
+                    if NumGet(mark, p + A_Index - 1, "uchar")
+                        idx.Push((p + A_Index - 1) * 4)
+            }
+        }
+    }
+    return cells
+}
+
+; wie viele der neuen Punkte sind nach dem zweiten Drücken wieder wie vorher
+KtBack(idx, d, before) {
+    if !idx.Length
+        return ""
+    n := 0
+    for o in idx
+        n += KtDiff(NumGet(d, o, "uint"), NumGet(before, o, "uint")) <= 48
+    return n / idx.Length
+}
+
+; Arten in der Reihenfolge: deine Einstellung, mit Aktiv halten, Post, Send, ohne Aktiv halten, anderes Ziel
+KtVariants(sl) {
+    two := sl.msgHwnd && sl.msgHwnd != sl.hwnd && DllCall("IsWindow", "ptr", sl.msgHwnd)
+    cs := sel["msgsend"], ct := sel["msgtarget"], ck := !!sel["keepact"], other := ct = "Element" ? "Fenster" : "Element"
+    list := [[cs, ct, ck], [cs, ct, true], ["Post", ct, true], ["Send", ct, true], ["Post", ct, false]]
+    if two
+        list.Push(["Post", other, true], ["Send", other, true])
+    out := [], seen := Map()
+    for v in list {
+        k := v[1] "|" (two ? v[2] : "") "|" v[3]
+        if !seen.Has(k)
+            seen[k] := 1, out.Push({send: v[1], target: v[2], keep: v[3], two: two})
+    }
+    return out
+}
+
+KtName(v) => "Art " v.send "  ·  Aktiv halten " (v.keep ? "an" : "aus") (v.two ? "  ·  Ziel " v.target : "")
+KtIsCur(v) => v.send = sel["msgsend"] && v.keep = !!sel["keepact"] && (!v.two || v.target = sel["msgtarget"])
+KtPct(p) => StrReplace(Round(p * 100, 1), ".", ",") " %"
+KtAbort() => ktStop || AnyRunning() || clicking || recording || Erweckung.Running
+KtStopped() => {ok: false, stop: true, v: "", msg: "", short: "Test abgebrochen."}
+
+KtLines(lines) {
+    t := "`n`nGetestet:"
+    for l in lines
+        t .= "`n" l
+    return t
+}
+
+KtApply(v) {
+    ChoiceClick("msgsend", v.send)
+    if v.two
+        ChoiceClick("msgtarget", v.target)
+    SetToggle("keepact", v.keep)
+    SaveSession()
+}
+
+; ============================================================================
 ; Eingaben senden (normal / kurz aktivieren) – Hintergrund siehe Klasse BgIn
 ; ============================================================================
 BgMode() {
@@ -4634,7 +4979,7 @@ MouseSend(sl, btn, mode, x := "", y := "") {
 }
 
 TargetHwnd(sl) {
-    if sel["msgtarget"] = "Element" && sl.msgHwnd && sl.msgHwnd != sl.hwnd && DllCall("IsWindow", "Ptr", sl.msgHwnd)
+    if KtTarget() = "Element" && sl.msgHwnd && sl.msgHwnd != sl.hwnd && DllCall("IsWindow", "Ptr", sl.msgHwnd)
         return sl.msgHwnd
     return sl.hwnd
 }
@@ -4720,7 +5065,7 @@ class BgIn {
     ; ------------------------------------------------------------------ Nachrichten
     static Post(sl, msg, wp, lp) {
         h := TargetHwnd(sl)
-        if sel["msgsend"] = "Send" {
+        if KtSend() = "Send" {
             res := 0
             ok := DllCall("SendMessageTimeout", "ptr", h, "uint", msg, "ptr", wp, "ptr", lp, "uint", 2, "uint", 500, "uptr*", &res)
         } else
@@ -4792,7 +5137,7 @@ class BgIn {
             return
         }
         this.Post(sl, sys ? 0x104 : 0x100, k.vk, lp | (mode = "rep" ? 0x40000000 : 0))
-        if k.ch != "" && sel["msgsend"] = "Send" && !w.alt      ; bei Post erzeugt das Spiel das Zeichen selbst
+        if k.ch != "" && KtSend() = "Send" && !w.alt      ; bei Post erzeugt das Spiel das Zeichen selbst
             this.Post(sl, 0x102, Ord(k.ch), lp)
         if mode = "rep"
             return
@@ -4815,7 +5160,7 @@ class BgIn {
     ; Viele Spiele nehmen Tasten nur an, wenn sie sich für aktiv halten. Einmal melden genügt – bei jeder
     ; Taste melden (wie früher) lässt im Spiel gehaltene Tasten los.
     static Wake(sl) {
-        if !sel["keepact"]
+        if !KtKeep()
             return 0
         w := this.Of(sl.hwnd)
         if this.Front() = sl.hwnd {
@@ -4837,7 +5182,7 @@ class BgIn {
         w := this.Of(sl.hwnd)
         if this.Front() = sl.hwnd
             w.woken := false
-        else if !w.woken && sl.held.Count && sel["keepact"] {
+        else if !w.woken && sl.held.Count && KtKeep() {
             this.Wake(sl)
             for key in sl.held
                 this.Key(sl, key, "down")
@@ -6130,6 +6475,7 @@ SaveSession() {
     out .= "env=autowin`t" (sel["autowin"] ? 1 : 0) "`n"
     out .= "env=gameexe`t" edGameExe.Value "`n"
     out .= "env=bgdelay`t" edBgDelay.Value "`n"
+    out .= "env=testkey`t" edTestKey.Value "`n"
     out .= "env=mguard`t" (sel["mguard"] ? 1 : 0) "`n"
     out .= "env=bgv`t2`n"
     for h, t in owTitles
@@ -6180,6 +6526,8 @@ LoadSession() {
                 edGameExe.Value := ev
             else if ek = "bgdelay"
                 edBgDelay.Value := ev
+            else if ek = "testkey"
+                edTestKey.Value := ev
             else if groups.Has(ek) {
                 for c in groups[ek] {
                     if c.val = ev {
@@ -6807,6 +7155,7 @@ ErwInit() {
     Erweckung.OnDone := ErwDone
     Erweckung.OnLog := ErwLog
     Erweckung.OnThrow := ErwThrow
+    Erweckung.OnFail := ErrLog
     Erweckung.OnBefore := ErwFlush
     Erweckung.OnStart := (d) => ErwHg.Start(d)
     ; frühere Version wertete beide Abschnitte zusammen aus -> auf Identifikation festlegen
@@ -6958,8 +7307,7 @@ ErwSave(silent := false, quiet := false) {
                 MsgBox("Zielwerte: Zeile ist ungültig:`n`n" line "`n`nBeispiel:  Strength|Stärke = 23-32", "Rappelz Erweckung", "Icon!")
             return false
         }
-        if !ErwIsOff(line)
-            tgtArr.Push(line)
+        tgtArr.Push(line)
     }
     if !stepsArr.Length || !allArr.Length {
         if !quiet
@@ -6968,7 +7316,7 @@ ErwSave(silent := false, quiet := false) {
     }
     Erweckung.SetList("Ablauf", "Schritt", stepsArr)
     Erweckung.SetList("Ziele", "Ziel", tgtArr)
-    Erweckung.SetList("Ziele", "Liste", allArr)      ; samt ausgeschalteten Zeilen
+    Erweckung.SetList("Ziele", "Liste", allArr)      ; für ältere Versionen (dort samt ausgeschalteten Zeilen)
     Erweckung.SetArt(erwArt)
     erwSaved := ErwSnap()
     ErwChLater()
@@ -6979,6 +7327,10 @@ ErwSave(silent := false, quiet := false) {
 
 ; Buttons auf Seite 10: vorher speichern, dann ausführen
 ErwAction(what, *) {
+    if ktBusy {
+        SetInfo("Erst den Tasten-Test abwarten (oder abbrechen)")
+        return
+    }
     if (what = "run" && Erweckung.Running) {
         Erweckung.Stop()
         return
@@ -7122,6 +7474,7 @@ ErwLogPause(msg) {
 ; --- Art der Erweckung: jede Art behält ihre eigenen Ziele ---
 ErwShowArt() {
     ChoiceClick("erwart", erwArt = "Awakened" ? "Erweckung (Awakened)" : "Identifikation (4 Slots)")
+    ErwShowView()          ; Hinweis über der Liste hängt von der Art ab
 }
 
 ErwArtSwitch(art) {
@@ -7141,7 +7494,7 @@ ErwArtSwitch(art) {
     ErwApplySet(Erweckung.ArtTargets(art))
     ErwShowArt()
     ErwSetStat(Erweckung.StatOf("Critical Power"))
-    SetInfo(art = "Awakened" ? "Erweckung: nur [Awakened Bonus] wird gelesen, keine Slots"
+    SetInfo(art = "Awakened" ? "Erweckung: nur [Awakened Bonus] wird gelesen, keine Slots. Gleiche Stats zählen zusammen (Wisdom +32 und +38 = 70)."
         : "Identifikation: nur [Effect of Identification] wird gelesen, Critical Power 3 bis 11, bis 4 Slots")
 }
 
@@ -7304,17 +7657,14 @@ ErwStatMenu(*) {
 ErwTargetLines() {
     out := []
     for line in StrSplit(edErwTargets.Value, "`n", "`r")
-        if (Trim(line) != "" && SubStr(Trim(line), 1, 1) != ";")
+        if (Trim(line) != "" && SubStr(Trim(line), 1, 1) != ";" && SubStr(Trim(line), 1, 1) != "~")      ; "~" = früher ausgeschaltet
             out.Push(Trim(line))
     return out
 }
 
-ErwIsOff(l) => SubStr(l, 1, 1) = "~"
-ErwOff(l) => ErwIsOff(l) ? l : "~ " l
-ErwOn(l) => ErwIsOff(l) ? LTrim(SubStr(l, 2)) : l
-ErwIsMust(l) => SubStr(ErwOn(l), 1, 1) = "!"
-; Zeile ohne "~" und "!"
-ErwBare(l) => LTrim(ErwOn(l), " !")
+ErwIsMust(l) => SubStr(l, 1, 1) = "!"
+; Zeile ohne "!"
+ErwBare(l) => LTrim(l, " !")
 
 ErwSetLines(arr) {
     txt := ""
@@ -7324,22 +7674,8 @@ ErwSetLines(arr) {
     ErwShowLines()
 }
 
-; Ziele aus der .ini. Wurden sie von außen geändert, gelten die dortigen Ziele, ausgeschaltete Zeilen bleiben erhalten.
-ErwLoadLines() {
-    act := Erweckung.GetList("Ziele", "Ziel"), all := Erweckung.GetList("Ziele", "Liste"), out := [], a := "", b := ""
-    for l in act
-        a .= l "`n"
-    for l in all
-        b .= ErwIsOff(l) ? "" : l "`n"
-    if (a == b)
-        return all
-    for l in act
-        out.Push(l)
-    for l in all
-        if ErwIsOff(l)
-            out.Push(l)
-    return out
-}
+; Ziele aus der .ini. Früher ausgeschaltete Zeilen (standen nur unter „Liste“) entfallen, gesucht wurden sie ohnehin nicht.
+ErwLoadLines() => Erweckung.GetList("Ziele", "Ziel")
 
 ; Stat einer Zielzeile ("" = unbekannt, Skill oder mehrere Stats zur Auswahl)
 ErwLineStat(line) {
@@ -7379,7 +7715,7 @@ ErwShowLines() {
     lvErw.Delete()
     for l in erwRows {
         t := ErwRowText(l)
-        lvErw.Add(, ErwIsOff(l) ? "✗" : "✓", t[1], t[2], erwChCol.Get(ErwBare(l), ""))
+        lvErw.Add(, t[1], t[2], erwChCol.Get(ErwBare(l), ""))
     }
     lvErw.Opt("+Redraw")
     if (erwText || curPage != 10) && lvErw.Visible       ; „+Redraw“ macht sie sonst auch auf anderen Seiten sichtbar
@@ -7399,8 +7735,8 @@ ErwShowView() {
         return
     lvErw.Visible := !erwText, edErwTargets.Visible := erwText
     SetTxt(btnErwView, erwText ? "☰ Liste" : "✎ Text")
-    SetTxt(lbErwHint, erwText ? "Zeile:  Name >= 8   oder   Name = 9-11   ·   ! davor = Pflicht, ~ davor = aus"
-        : "Klick auf ✓ / ✗ = an / aus   ·   Zeile anklicken = Min/Max ändern")
+    SetTxt(lbErwHint, erwText ? "Zeile:  Name >= 8   oder   Name = 9-11   ·   ! davor = Pflicht"
+        : erwArt = "Awakened" ? "Gleiche Stats zählen zusammen  ·  Zeile anklicken = Min/Max ändern" : "Zeile anklicken = Min/Max ändern   ·   Rechtsklick = mehr")
 }
 
 ErwViewToggle(*) {
@@ -7409,49 +7745,25 @@ ErwViewToggle(*) {
     ErwShowView()
 }
 
-; ausgeschaltete Zeilen grau, die gewählte Zeile mit farbigem Balken
+; die gewählte Zeile mit farbigem Balken
 ErwRowDraw(c, lp) {
     stage := NumGet(lp, 24, "uint")
     if stage = 1
         return 0x20                 ; jede Zeile einzeln melden
-    if stage = 0x10001 {
-        i := NumGet(lp, 56, "uptr") + 1, on := SendMessage(0x102C, i - 1, 2, c)
-        if on
-            return LvPaintSel(c, lp, i <= erwRows.Length && ErwIsOff(erwRows[i]) ? 0xC8BCAE : 0xFFFFFF)
-        if i <= erwRows.Length && ErwIsOff(erwRows[i])
-            NumPut("uint", on ? 0xC8BCAE : 0x8A7969, lp, 80)
-    }
+    if stage = 0x10001 && SendMessage(0x102C, NumGet(lp, 56, "uptr"), 2, c)
+        return LvPaintSel(c, lp)
     return 0
 }
 
 ErwRowKey(c, lp) {
     vk := NumGet(lp, 24, "ushort")
-    if vk = 0x20
-        SetTimer(() => ErwRowToggle(lvErw.GetNext()), -1)
-    else if vk = 0x2E
+    if vk = 0x2E
         SetTimer(ErwRemoveRow, -1)
 }
 
-; Spalte unter dem Mauszeiger (0 = Haken)
-ErwHitCol() {
-    b := Buffer(24, 0)
-    DllCall("GetCursorPos", "ptr", b), DllCall("ScreenToClient", "ptr", lvErw.Hwnd, "ptr", b)
-    SendMessage(0x1039, 0, b, lvErw)
-    return NumGet(b, 16, "int")
-}
-
 ErwRowClick(c, row) {
-    if !row
-        return
-    if ErwHitCol() = 0
-        ErwRowToggle(row)
-    else
-        ErwPickRow(row)
-}
-
-ErwRowDouble(c, row) {
     if row
-        ErwRowToggle(row)
+        ErwPickRow(row)
 }
 
 ErwRowMenu(c, row, *) {
@@ -7463,7 +7775,6 @@ ErwRowMenu(c, row, *) {
 
 ErwBuildRowMenu(row) {
     l := erwRows[row], m := Menu(), s := ErwLineStat(l)
-    m.Add(ErwIsOff(l) ? "Einschalten  ✓" : "Ausschalten  ✗", (*) => ErwRowToggle(row))
     m.Add(ErwIsMust(l) ? "Nicht mehr Pflicht" : "Pflicht  (!)", (*) => ErwRowMust(row))
     if IsObject(s) && IsObject(r := Erweckung.Span(s, erwArt))
         m.Add("Ganzer Bereich  " ErwNum(r[1]) " - " ErwNum(r[2]), (*) => ErwRowFull(row))
@@ -7472,35 +7783,25 @@ ErwBuildRowMenu(row) {
     return m
 }
 
-; Zeile an oder aus. Je Stat ist immer nur eine Zeile an.
-ErwRowToggle(row) {
-    rows := ErwTargetLines()
-    if row < 1 || row > rows.Length
-        return
-    ErwRemember()
-    l := rows[row], on := ErwIsOff(l)
-    rows[row] := on ? ErwOn(l) : ErwOff(l)
-    n := on ? ErwOthersOff(rows, row) : 0
-    ErwSetLines(rows)
-    ErwSelectRow(row)
-    t := ErwRowText(l)
-    ErwCommit((on ? "✓  Wird gesucht: " : "✗  Aus: ") t[1] "   " t[2] (n ? "   (die andere Zeile dieses Stats ist jetzt aus)" : ""))
-}
-
-; schaltet andere Zeilen desselben Stats aus, Rückgabe = wie viele
-ErwOthersOff(rows, keep) {
-    s := ErwLineStat(rows[keep]), n := 0
+; entfernt die anderen Zeilen desselben Stats (je Stat gilt nur eine Zeile), Rückgabe = wie viele
+ErwOthersOut(rows, &keep) {
+    s := ErwLineStat(rows[keep]), n := 0, i := rows.Length
     if IsObject(s)
-        for i, l in rows
-            if i != keep && !ErwIsOff(l) && IsObject(x := ErwLineStat(l)) && x.en = s.en
-                rows[i] := ErwOff(l), n++
+        while i >= 1 {
+            if i != keep && IsObject(x := ErwLineStat(rows[i])) && x.en = s.en {
+                rows.RemoveAt(i), n++
+                if i < keep
+                    keep--
+            }
+            i--
+        }
     return n
 }
 
 ErwRowMust(row) {
     rows := ErwTargetLines(), l := rows[row]
     ErwRemember()
-    rows[row] := (ErwIsOff(l) ? "~ " : "") (ErwIsMust(l) ? "" : "!") ErwBare(l)
+    rows[row] := (ErwIsMust(l) ? "" : "!") ErwBare(l)
     ErwSetLines(rows)
     ErwSelectRow(row)
     ErwCommit(ErwIsMust(rows[row]) ? "Pflicht: muss auch bei „mindestens“ immer passen" : "Keine Pflicht mehr")
@@ -7515,7 +7816,7 @@ ErwRowFull(row) {
 ErwChangeRow(row, s, lo, hi) {
     rows := ErwTargetLines(), l := rows[row]
     ErwRemember()
-    rows[row] := (ErwIsOff(l) ? "~ " : "") (ErwIsMust(l) ? "!" : "") Erweckung.RangeTarget(s, lo, hi, erwArt)
+    rows[row] := (ErwIsMust(l) ? "!" : "") Erweckung.RangeTarget(s, lo, hi, erwArt)
     ; denselben Bereich gibt es schon in einer anderen Zeile -> die doppelte entfällt
     bare := ErwBare(rows[row]), i := rows.Length
     while i >= 1 {
@@ -7526,8 +7827,7 @@ ErwChangeRow(row, s, lo, hi) {
         }
         i--
     }
-    if !ErwIsOff(l)
-        ErwOthersOff(rows, row)
+    ErwOthersOut(rows, &row)
     ErwSetLines(rows)
     ErwSelectRow(row)
     ErwPickRow(row)
@@ -7570,7 +7870,7 @@ ErwReadRange(&lo, &hi) {
     return true
 }
 
-; neue Zeile; gibt es sie schon, wird sie nur eingeschaltet
+; neue Zeile; steht der Stat schon in der Liste, wird seine Zeile ersetzt (je Stat gilt nur eine Zeile)
 ErwAddTarget(*) {
     if erwStat.HasOwnProp("skill") {
         ErwAddSkill()
@@ -7579,22 +7879,23 @@ ErwAddTarget(*) {
     if !ErwReadRange(&lo, &hi)
         return
     line := Erweckung.RangeTarget(erwStat, lo, hi, erwArt)
-    rows := ErwTargetLines(), hit := 0, must := false
-    for i, l in rows {
-        if (ErwBare(l) = line)
+    rows := ErwTargetLines(), hit := 0
+    for i, l in rows
+        if ErwBare(l) = line || IsObject(x := ErwLineStat(l)) && x.en = erwStat.en {
             hit := i
-        must := must || (!ErwIsOff(l) && ErwIsMust(l) && IsObject(x := ErwLineStat(l)) && x.en = erwStat.en)
-    }
+            break
+        }
     ErwRemember()
+    swap := hit && ErwBare(rows[hit]) != line
     if hit
-        rows[hit] := ErwOn(rows[hit])
+        rows[hit] := (ErwIsMust(rows[hit]) ? "!" : "") line
     else
-        rows.Push((must ? "!" : "") line), hit := rows.Length
-    n := ErwOthersOff(rows, hit)
+        rows.Push(line), hit := rows.Length
+    ErwOthersOut(rows, &hit)
     ErwSetLines(rows)
     ErwSelectRow(hit)
     t := ErwRowText(rows[hit])
-    ErwCommit("Hinzugefügt: " t[1] "   " t[2] (n ? "   (die vorige Zeile dieses Stats ist jetzt aus)" : ""))
+    ErwCommit((swap ? "Ersetzt: " : "Hinzugefügt: ") t[1] "   " t[2])
 }
 
 ; Min/Max der angeklickten Zeile ändern
@@ -7640,27 +7941,16 @@ ErwCommit(msg) {
         SetInfo(erwRows.Length ? "⚠  Nicht gespeichert: eine Zeile ist ungültig, bitte unter „Text“ prüfen." : "Keine Ziele mehr. Zum Starten mindestens eins hinzufügen.")
         return
     }
-    if !ErwAnyOn() {
-        SetInfo("⚠  Kein Ziel ist an. Zum Starten mindestens eine Zeile anhaken.")
-        return
-    }
     w := ""
     try w := Erweckung.CheckTargets(Erweckung.ReadTargets())
     SetInfo(w != "" ? "⚠  " StrReplace(w, "`n", "  ·  ") : msg (Erweckung.Running ? "   ·   gilt ab dem nächsten Start" : ""))
 }
 
-ErwAnyOn() {
-    for l in ErwTargetLines()
-        if !ErwIsOff(l)
-            return true
-    return false
-}
-
-; vor Start und Test: ohne eingeschaltetes Ziel gibt es nichts zu suchen
+; vor Start und Test: ohne Ziel gibt es nichts zu suchen
 ErwNoTarget() {
-    if ErwAnyOn()
+    if ErwTargetLines().Length
         return false
-    MsgBox("Es ist kein Ziel eingeschaltet.`n`nBitte in der Liste mindestens eine Zeile anhaken (✓).", "Rappelz Erweckung", "Icon!")
+    MsgBox("Es ist kein Ziel eingetragen.`n`nBitte oben mindestens ein Ziel hinzufügen.", "Rappelz Erweckung", "Icon!")
     return true
 }
 
@@ -7789,7 +8079,7 @@ ErwChUpdate() {
     if !IsObject(it) || it.throws.Length < ErwChance.MINTHROWS {
         for i, l in erwRows
             if i <= lvErw.GetCount()
-                lvErw.Modify(i, "Col4", "")
+                lvErw.Modify(i, "Col3", "")
         n := IsObject(it) ? it.throws.Length : 0
         ErwChText("Chance:  " (n ? "erst " n " Würfe mit diesem Item" : "noch keine Würfe") ", gezeigt ab " ErwChance.MINTHROWS)
         ErwChFill()
@@ -7800,23 +8090,20 @@ ErwChUpdate() {
     for i, l in erwRows {
         t := ErwGoal(l), w := ""
         if !IsObject(t) {
-            lvErw.Modify(i, "Col4", "")
+            lvErw.Modify(i, "Col3", "")
             continue
         }
         if t.kind = "other" {
-            lvErw.Modify(i, "Col4", "?")
-            if !ErwIsOff(l)
-                res.unknown := t.names[1]
+            lvErw.Modify(i, "Col3", "?")
+            res.unknown := t.names[1]
             continue
         }
         was := ErwChance.pending, ErwChance.pending := false
         p := ErwChance.Joint([t], m, &w)
         erwChCol[ErwBare(l)] := ErwChance.pending ? "…" : ErwOdds(p)      ; für die nächste Anzeige der Liste
-        lvErw.Modify(i, "Col4", erwChCol[ErwBare(l)])
-        if !ErwIsOff(l) {
-            on.Push(t)
-            res.rows.Push({t: t, p: p, why: w, pending: ErwChance.pending})
-        }
+        lvErw.Modify(i, "Col3", erwChCol[ErwBare(l)])
+        on.Push(t)
+        res.rows.Push({t: t, p: p, why: w, pending: ErwChance.pending})
         ErwChance.pending := ErwChance.pending || was
     }
     if on.Length {
@@ -7873,7 +8160,7 @@ ErwChShow() {
     if !IsObject(r)
         return
     if !r.rows.Length {
-        ErwChText("Chance:  " (r.unknown != "" ? "„" r.unknown "“ kenne ich nicht" : "kein Ziel eingeschaltet"))
+        ErwChText("Chance:  " (r.unknown != "" ? "„" r.unknown "“ kenne ich nicht" : "kein Ziel eingetragen"))
         return
     }
     if r.pending {
@@ -8151,7 +8438,7 @@ class ErwChance {
             if !RegExMatch(l, "^ +\d+: (.*)$", &m)
                 continue
             n++
-            seen := Map()
+            seen := Map(), add := Map()
             if RegExMatch(m[1], "§Kasten=(\d)", &k)
                 box := Max(box, Integer(k[1]))
             if RegExMatch(m[1], "§Slots=(\d)", &k)
@@ -8161,13 +8448,26 @@ class ErwChance {
                     continue
                 if !lines.Has(line) {
                     s := Erweckung.IsEmptySlot(line) ? "" : this.Owner(line)
-                    lines[line] := {s: s, num: IsObject(s) ? Erweckung.ParseNumber(SubStr(line, StrLen(Erweckung.LinePrefix(line)) + 1), !ident,
-                        Erweckung.HardMax(s, sect), this.Range(s, sect)) : ""}
+                    if !IsObject(s) && !ident && !RegExMatch(line, "\d") && IsObject(o := this.Owner(line " +1"))
+                        lines[line] := {s: o, num: {vals: [], clean: false, show: "unlesbar"}}
+                    else
+                        lines[line] := {s: s, num: IsObject(s) ? Erweckung.ParseNumber(SubStr(line, StrLen(Erweckung.LinePrefix(line)) + 1), !ident,
+                            Erweckung.HardMax(s, sect), this.Range(s, sect)) : ""}
                 }
                 x := lines[line]
                 if !IsObject(x.s) {
                     if ident && RegExMatch(line, "^[^\p{L}]*(?:[+1]|Tl|EI|El|T1|0\s?1)")
                         skill.Push(line)
+                    continue
+                }
+                if !ident {                          ; Erweckung: gleiche Stats zählen zusammen (wie bei der Wertung)
+                    if !add.Has(x.s.en)
+                        add[x.s.en] := {v: 0, clean: true, ok: true}
+                    a := add[x.s.en]
+                    if x.num.vals.Length
+                        a.v += x.num.vals[1], a.clean := a.clean && x.num.clean
+                    else
+                        a.ok := false
                     continue
                 }
                 if seen.Has(x.s.en)
@@ -8180,6 +8480,13 @@ class ErwChance {
                     key := Format("{:.1f}", v)
                     c[key] := c.Get(key, 0) + (x.num.clean ? 3 : 1)
                 }
+            }
+            for en, a in add {
+                if !a.ok
+                    continue
+                if !votes.Has(en)
+                    votes[en] := Map()
+                key := Format("{:.1f}", a.v), votes[en][key] := votes[en].Get(key, 0) + (a.clean ? 3 : 1)
             }
         }
         if !n
@@ -8737,6 +9044,9 @@ UiTips() {
     Tip(groups["msgtarget"][1], "Schickt Eingaben an das Spielfenster selbst.")
     Tip(groups["msgtarget"][2], "Schickt Eingaben an das angeklickte Unterfenster, falls das Spiel eines hat.")
     Tip(edBgDelay, "So lange wird im Hintergrund mindestens gedrückt gehalten. 50 hat sich bewährt.")
+    Tip(btnErrLog, "Öffnet Vendetta_Fehler.txt: jeder Fehler mit Uhrzeit, Seite und dem, was gerade lief.")
+    Tip(btnKeyTest, "Schickt die Taste im Hintergrund an das Spiel und prüft am Spielbild, ob sie ankam. Klappt es nicht, werden die anderen Arten probiert. Nochmal klicken = abbrechen.")
+    Tip(edTestKey, "Taste für den Test. Am besten eine, die im Spiel ein Fenster öffnet (z. B. Inventar).")
     Tip(tg["keepact"], "Meldet dem Spiel beim ersten Tastendruck, es sei aktiv.`nAusprobieren, wenn Tasten im Hintergrund nicht ankommen.")
     Tip(edGameExe, "Programmname des Spiels für das automatische Zuordnen, z. B. Spiel.exe.")
     TipBy(4, "Von Inst.", "Übernimmt das Programm des Fensters der gewählten Instanz.")
@@ -8776,9 +9086,9 @@ UiTips() {
         Tip(r["go"], "Nur diese Instanz starten oder stoppen.")
     }
     ; Erweckung
-    Tip(groups["erwart"][1], "Liest nur [Awakened Bonus]: keine Slots, Critical Power bis 15 und mehr.")
+    Tip(groups["erwart"][1], "Liest nur [Awakened Bonus]: keine Slots, Critical Power bis 15 und mehr. Kommt ein Stat mehrmals vor, zählt die Summe.")
     Tip(groups["erwart"][2], "Liest nur [Effect of Identification]: 2 bis 4 Slots, Critical Power 3 bis 11.")
-    Tip(groups["erwmode"][1], "Hält erst an, wenn alle eingeschalteten Ziele passen.")
+    Tip(groups["erwmode"][1], "Hält erst an, wenn alle Ziele passen.")
     Tip(groups["erwmode"][2], "Hält an, sobald so viele Ziele passen. Pflichtziele (!) müssen immer passen.")
     Tip(tg["erwinf"], "Rollt bis zum Treffer, bis die Steine leer sind oder du stoppst.")
     Tip(edErwWait, "Pause nach dem Klick, bevor der Tooltip gelesen wird.")
@@ -9226,9 +9536,9 @@ OvUpdate() {
     SetTxt(ovErwB, IsObject(erwBest) ? (run ? "Bester Wurf: " : "Bester Wurf im letzten Lauf: ") erwBest.text "   (Wurf " erwBest.no ")" : "Bester Wurf: noch keiner")
     goal := ""
     for l in erwRows
-        if !ErwIsOff(l) && IsObject(t := ErwGoal(l))
+        if IsObject(t := ErwGoal(l))
             goal .= (goal = "" ? "" : ", ") Erweckung.GoalShort(t)
-    SetTxt(ovErwG, goal = "" ? "Kein Ziel eingeschaltet" : "Gesucht: " goal)
+    SetTxt(ovErwG, goal = "" ? "Kein Ziel eingetragen" : "Gesucht: " goal)
     st := StrSplit(lbErwStatus.Text, "`n", "`r")[1]
     SetTxt(ovErwS, st)
     OvCol(ovErwS, SubStr(st, 1, 1) = "⏸" ? CYELLOW : CMUTED)
@@ -9311,4 +9621,85 @@ ErwThrow(no, e, texts) {
         erwBest := {no: no, score: score, text: txt = "" ? "nichts davon" : txt, last: no}
     else
         erwBest.last := no
+}
+
+; ============================================================================
+; Fehlerprotokoll: jeder unerwartete Fehler mit Uhrzeit, Version, Seite und dem, was gerade lief, in Vendetta_Fehler.txt
+; (im Programmordner). Vendetta läuft weiter, es erscheint kein Fehlerfenster über dem Spiel, nur ein Hinweis unten
+; und beim ersten Mal eine Windows-Benachrichtigung. Wiederholt sich derselbe Fehler, wird nur ab und zu mitgezählt.
+; Die Erweckung meldet Fehler, die sie selbst abfängt (Lauf, Test, Hintergrund), über Erweckung.OnFail hierher.
+; ============================================================================
+ErrFile() => A_ScriptDir "\Vendetta_Fehler.txt"
+
+ErrUnhandled(e, mode) {
+    cnt := ErrLog(e, "")
+    try SetInfo("⚠  Fehler: " ErrMsg(e) "  –  steht in Vendetta_Fehler.txt")
+    if cnt = 1
+        try TrayTip("Ein Fehler wurde in Vendetta_Fehler.txt notiert. Vendetta läuft weiter.", "Vendetta", "Icon!")
+    return mode = "ExitApp" ? 0 : 1          ; Vendetta muss ohnehin beenden: dann wie bisher melden
+}
+
+ErrMsg(e) => e is Error ? e.Message : String(e)
+
+ErrLog(e, where := "") {
+    static seen := Map(), written := 0
+    cnt := 1
+    try {
+        isErr := e is Error
+        key := isErr ? e.Message "|" e.What "|" e.Line : String(e)
+        cnt := seen.Get(key, 0) + 1, seen[key] := cnt
+        ; derselbe Fehler immer wieder (z. B. in einem Takt): nur beim 1., 10., 100. und jedem 1000. Mal notieren
+        if (cnt > 1 && cnt != 10 && cnt != 100 && Mod(cnt, 1000)) || ++written > 300
+            return cnt
+        f := ErrFile()
+        if FileExist(f) && FileGetSize(f) > 1000000           ; nicht endlos wachsen lassen
+            FileMove(f, A_ScriptDir "\Vendetta_Fehler_alt.txt", 1)
+        txt := FormatTime(, "yyyy-MM-dd HH:mm:ss") "   Vendetta " APPVERSION (cnt > 1 ? "   (" cnt ". Mal)" : "") "`n"
+            . "  Wo:      " (where = "" ? "Programm" : where) "   ·   Seite: " ErrPage() "`n"
+            . "  Lief:    " ErrRunning() "`n"
+            . "  Fehler:  " ErrMsg(e) (isErr && e.Extra != "" ? "   [" e.Extra "]" : "") "`n"
+        if isErr {
+            txt .= "  Stelle:  " e.What ", Zeile " e.Line "`n"
+            stack := StrReplace(StrReplace(e.Stack, A_ScriptDir "\", ""), "`r", "")
+            for l in StrSplit(Trim(stack, "`n"), "`n")
+                if A_Index <= 12
+                    txt .= "           " l "`n"
+        }
+        FileAppend(txt "`n", f, "UTF-8")
+    }
+    return cnt
+}
+
+ErrPage() {
+    try return Map(9, "Übersicht", 5, "Tasten & Klicks", 2, "Makro", 3, "Clicker", 10, "Erweckung", 8, "Instanzen", 4, "Einstellungen")[curPage]
+    return "beim Start"
+}
+
+ErrRunning() {
+    out := []
+    try {
+        for sl in slots
+            if sl.running
+                out.Push(sl.name (sl.bg ? " (Hintergrund)" : ""))
+        if clicking
+            out.Push("Clicker")
+        if recording
+            out.Push("Aufnahme")
+        if Erweckung.Running
+            out.Push("Erweckung" (ErwHg.On() ? " (Hintergrund)" : ""))
+        if ktBusy
+            out.Push("Tasten-Test")
+    }
+    t := ""
+    for x in out
+        t .= (t = "" ? "" : ", ") x
+    return t = "" ? "nichts" : t
+}
+
+ErrOpen(*) {
+    if !FileExist(ErrFile()) {
+        SetInfo("Bisher wurde kein Fehler notiert.")
+        return
+    }
+    try Run('notepad.exe "' ErrFile() '"')
 }

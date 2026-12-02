@@ -61,6 +61,7 @@ class Erweckung {
     ; ------------------------------------------------------------------ Setup
     static OnLog := ""                  ; Zeile fürs Log-Feld
     static OnThrow := ""                ; jeder gewertete Wurf (Nummer, Ergebnis, Lesungen), nur zur Anzeige
+    static OnFail := ""                 ; Fehler, die hier abgefangen werden (Fehler, Wo), z. B. für ein Fehlerprotokoll
     static HoverCnt := 0, TipMs := 0    ; Anfahrten und Zeit bis zum Tooltip beim laufenden Wurf
 
     static Init(iniPath, logDir := "") {
@@ -1821,10 +1822,14 @@ AutoHoehe=800
                     continue
                 if (l.x < anchor.x - tol || l.x > anchor.x + anchor.w + 400)
                     continue   ; andere Spalte (z.B. Enhance-Fenster daneben)
-                if this.IsHeader(l.t, sects)
-                    break      ; nächste Überschrift -> Abschnitt zu Ende
+                if this.IsHeader(l.t, sects) {
+                    if (l.x <= anchor.x + 40)
+                        break      ; nächste Überschrift in derselben Spalte -> Abschnitt zu Ende
+                    continue       ; Überschrift im Tooltip daneben
+                }
                 rows.Push(l)
             }
+            rows := this.OwnColumn(rows, anchor)
             ys := []
             for l in this.MergeRows(rows) {
                 out .= l.t "`n"
@@ -1836,6 +1841,39 @@ AutoHoehe=800
         }
         if (out != "")
             out .= "§Slots=" this.CountSlots(slotY) "`n"
+        return out
+    }
+
+    ; Nur Zeilen, die unter der Überschrift beginnen, von oben nach unten. Hat ein Item beides, steht links das Item mit
+    ; [Awakened Bonuses] und rechts daneben [Effect of Identification]; ohne den Filter zählten die Stats der anderen
+    ; Spalte mit (Cast Spd +2 und +8 = 10), bei der Identifikation auch Text aus Fenstern rechts daneben.
+    ; Ein Teil derselben Zeile, der knapp rechts daneben beginnt (Wert getrennt gelesen), gehört dazu.
+    ; Leere Slots beginnen hinter dem Slot-Symbol etwas weiter rechts.
+    static OwnColumn(rows, anchor) {
+        keep := [], rest := []
+        for l in rows
+            (l.x <= anchor.x + 40 || (l.x <= anchor.x + 70 && this.IsEmptySlot(l.t)) ? keep : rest).Push(l)
+        loop {
+            more := false, i := rest.Length
+            while (i >= 1) {
+                r := rest[i]
+                for k in keep
+                    if (Abs((r.y + r.h / 2) - (k.y + k.h / 2)) <= Max(r.h, k.h) / 2 && r.x >= k.x && r.x - (k.x + k.w) <= 40) {
+                        keep.Push(r), rest.RemoveAt(i), more := true
+                        break
+                    }
+                i--
+            }
+            if !more
+                break
+        }
+        out := []
+        for l in rows
+            for k in keep
+                if (k = l) {
+                    out.Push(l)
+                    break
+                }
         return out
     }
 
@@ -2339,9 +2377,11 @@ AutoHoehe=800
     }
 
     ; Ein Ziel in einer Lesung: state = hit / miss / unsure / none
-    static Judge(text, t) {
+    ; Bei der Erweckung ([Awakened Bonus]) kann ein Stat mehrmals vorkommen (Wisdom +32, Wisdom +38): dort zählt die Summe.
+    ; all = alle Lesungen desselben Tooltips (für die Prüfung halb gelesener Namen)
+    static Judge(text, t, all := "") {
         static rank := Map("none", 0, "miss", 1, "unsure", 2, "hit", 3)
-        cur := "", best := {state: "none", clean: false, show: "?"}
+        cur := "", best := {state: "none", clean: false, show: "?"}, sums := Map()
         for line in StrSplit(text, "`n", "`r") {
             if (SubStr(line, 1, 1) = "§") {
                 cur := SubStr(line, 2)
@@ -2353,16 +2393,116 @@ AutoHoehe=800
                 continue
             if (p := this.StatPos(line, t)) {
                 num := this.ParseNumber(SubStr(line, p), InStr(cur, "Awak"), this.HardMax(t.stat, cur), this.StatRange(t.stat, cur))
+                if InStr(cur, "Awak") {                  ; Erweckung: erst sammeln, dann zusammenzählen
+                    this.SumOf(sums, cur).full.Push(num)
+                    continue
+                }
                 yes := 0
                 for v in num.vals
                     yes += this.Fits(v, t)
                 st := !num.vals.Length ? "unsure" : yes = num.vals.Length ? "hit" : yes ? "unsure" : "miss"
-                ; kommt der Stat mehrfach vor (zwei Abschnitte), zählt der beste
+                ; kommt der Stat in zwei Abschnitten vor, zählt der beste
                 if (rank[st] > rank[best.state])
                     best := {state: st, clean: num.clean, show: num.show}
-            }
+            } else if (InStr(cur, "Awak") && IsObject(pn := this.PartNum(line, t, IsObject(all) ? all : [text], cur)))
+                this.SumOf(sums, cur).part.Push(pn)     ; nur der Anfang des Namens lesbar ("Critical +16")
+        }
+        for sct, s in sums {
+            j := this.JudgeSum(s.full, t, s.part)
+            if (rank[j.state] > rank[best.state])
+                best := j
         }
         return best
+    }
+
+    static SumOf(sums, sect) => sums.Has(sect) ? sums[sect] : (sums[sect] := {full: [], part: []})
+
+    ; Zeile, in der nur der Anfang des Namens zu lesen ist und die dieses Ziel sein könnte -> {word, num}, sonst "".
+    ; Steht dieselbe Zahl in irgendeiner Lesung bei einem bekannten anderen Stat mit gleichem Anfang, ist es der.
+    static PartNum(line, t, texts, cur) {
+        if !RegExMatch(line, "^\W*(\p{L}{4,})\b.*?([+-]?\s?\d.*)$", &m)
+            if !RegExMatch(line, "^\W*([PM])\.?\s*([+-]\s?\d.*)$", &m)
+                return ""
+        for n in t.names {
+            if !this.SameStart(m[1], n)
+                continue
+            if this.OtherStat(texts, m[1], t, m[2])
+                return ""
+            num := this.ParseNumber(m[2], InStr(cur, "Awak"), this.HardMax(t.stat, cur), this.StatRange(t.stat, cur))
+            return num.vals.Length ? {word: m[1], num: num} : ""
+        }
+        return ""
+    }
+
+    ; Summe der Zeilen eines Stats im Abschnitt Awakened, in EINER Lesung (so zählt keine Zeile doppelt).
+    ; Eine Zeile kann mehrere Deutungen haben ("18" ohne Plus = 18 oder 8): geprüft werden alle möglichen Summen.
+    ; Eine unlesbare Zeile kann nur dazukommen (Boni sind positiv). parts = Zeilen mit nur halb gelesenem Namen:
+    ; reicht es ohne sie nicht, mit ihnen aber schon, ist es unklar (anhalten statt ein gutes Item wegzurollen).
+    ; Anzeige "+70 (+32 +38)": vorne die Summe, damit sie auch als erste Zahl gelesen wird.
+    static JudgeSum(nums, t, parts := "") {
+        r := this.SumState(nums, t, &tot)
+        if !(IsObject(parts) && parts.Length && (r.state = "miss" || r.state = "none"))
+            return r
+        n0 := tot.Length, all := tot.Clone()
+        for p in parts {
+            n := all.Length
+            loop n {
+                s := all[A_Index]
+                for v in p.num.vals
+                    if (all.Length < 256)
+                        all.Push(Round(s + v, 4))
+            }
+        }
+        loop all.Length - n0 {
+            if !this.Fits(all[n0 + A_Index], t)
+                continue
+            words := ""
+            for p in parts
+                words .= (words = "" ? "" : " und ") p.word " " RTrim(p.num.show, "?")
+            return {state: "unsure", clean: false, show: (nums.Length ? r.show " und " : "") words "?"}
+        }
+        return r
+    }
+
+    ; Wertung der vollständig gelesenen Zeilen; tot = alle möglichen Summen
+    static SumState(nums, t, &tot) {
+        tot := [0]
+        if !nums.Length
+            return {state: "none", clean: false, show: "?"}
+        if (nums.Length = 1) {
+            num := nums[1], yes := 0
+            for v in num.vals
+                yes += this.Fits(v, t)
+            if num.vals.Length
+                tot := num.vals.Clone()
+            return {state: !num.vals.Length ? "unsure" : yes = num.vals.Length ? "hit" : yes ? "unsure" : "miss",
+                clean: num.clean, show: num.show}
+        }
+        clean := true, blank := false, parts := ""
+        for num in nums {
+            if !num.vals.Length {
+                blank := true, parts .= " +?"
+                continue
+            }
+            parts .= " " (InStr("+-", SubStr(num.show, 1, 1)) ? "" : "+") num.show
+            clean := clean && num.clean
+            nxt := [], seen := Map()
+            for s in tot
+                for v in num.vals {
+                    x := Round(s + v, 4), k := Format("{:g}", x)
+                    if (!seen.Has(k) && nxt.Length < 64)
+                        seen[k] := 1, nxt.Push(x)
+                }
+            tot := nxt
+        }
+        yes := 0, lo := "", hi := ""
+        for s in tot
+            yes += this.Fits(s, t), lo := lo = "" ? s : Min(lo, s), hi := hi = "" ? s : Max(hi, s)
+        n := tot.Length
+        state := blank ? (t.op = ">=" && yes = n ? "hit" : "unsure") : yes = n ? "hit" : yes ? "unsure" : "miss"
+        sure := clean && !blank && n = 1
+        show := "+" Format("{:g}", lo) (n = 1 ? "" : (n = 2 ? " oder +" : " bis +") Format("{:g}", hi)) (sure ? "" : "?") " (" Trim(parts) ")"
+        return {state: state, clean: clean && !blank, show: show}
     }
 
     ; Nur der Anfang des Namens ist lesbar ("Critical +8.3", "Critical mver +8.3", "M. +158.5").
@@ -2435,7 +2575,7 @@ AutoHoehe=800
             for text in texts {
                 if IsObject(slot)
                     break
-                j := this.Judge(text, t)
+                j := this.Judge(text, t, texts)
                 ; Name da, Zahl unlesbar: zählt nur, wenn keine andere Lesung eine Zahl hat
                 if (j.state = "unsure" && InStr(j.show, "unlesbar") = 1) {
                     blank := j.show
@@ -2976,6 +3116,13 @@ AutoHoehe=800
                     if (e.ok || e.unsure) {
                         texts := this.ReadMore(text, targets), e := this.Evaluate(texts, targets)
                         if (e.ok || e.unsure) {
+                            ; der Wurf kam nur spät an: wie jeden anderen ins Log und an die Anzeige (bester Wurf)
+                            if this.OnThrow
+                                try this.OnThrow.Call(no, e, texts)
+                            entry := "[" no "] " e.summary (e.ok ? "  -> TREFFER" : "  -> UNKLAR, angehalten") "   (nach „keine Änderung“ nachgelesen)`n"
+                            for t in texts
+                                entry .= "    " A_Index ": " StrReplace(StrReplace(t, "`r"), "`n", " | ") "`n"
+                            FileAppend(entry, logFile, "UTF-8")
                             this.Say((e.ok ? "TREFFER: " : "UNKLAR, angehalten: ") this.Reason(e, texts) this.TipInfo(), no)
                             found := e.ok, warn := !e.ok
                             result := (e.ok ? "ZIELWERTE ERREICHT nach " no " Versuchen!" : "WERT UNKLAR bei Versuch " no " – angehalten, bitte selbst prüfen:") "`n`n" e.detail
@@ -3023,6 +3170,7 @@ AutoHoehe=800
             }
         } catch as err {
             result := "Fehler: " err.Message
+            this.Fail(err, "Erweckung-Lauf")
         }
         if IsObject(this.Dev) {
             try this.Dev.End()
@@ -3076,7 +3224,14 @@ AutoHoehe=800
                 . (langs != "" ? "`n`nVerfügbare OCR-Sprachen: " StrReplace(langs, "`n", ", ") : ""),
                 "Rappelz Erweckung – Test")
         } catch as err {
+            this.Fail(err, "Erweckung-Test")
             MsgBox("Fehler: " err.Message, "Rappelz Erweckung")
         }
+    }
+
+    ; abgefangenen Fehler weitermelden (darf selbst nie stören)
+    static Fail(err, where) {
+        if this.OnFail
+            try this.OnFail.Call(err, where)
     }
 }

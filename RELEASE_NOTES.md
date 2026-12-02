@@ -1,41 +1,24 @@
-## Neu in 2.0.0
+## Neu in 2.3.0
 
-**Neue Oberfläche**
+**Fehlerprotokoll**
 
-- Seitenleiste links: Übersicht, Tasten, Makro, Clicker, Erweckung, Instanzen und Einstellungen. Makro und Clicker haben je eine eigene Seite.
-- Neue Startseite „Was läuft gerade“: die Erweckung mit Fortschritt, Chance und bestem Wurf, alle Instanzen und der Clicker mit Zustand und Start/Stopp, dazu die ersten Tasten der gewählten Instanz zum direkten Bearbeiten.
-- Makro und Erweckung laufen gleichzeitig, ohne sich zu bremsen. Arbeiten beide im selben Spielfenster, wartet das Makro, bis die Erweckung fertig ist.
+- Läuft in Vendetta etwas schief, steht der Fehler mit Uhrzeit, Version, Seite und dem, was gerade lief, in `Vendetta_Fehler.txt` im Programmordner.
+- Es erscheint kein Fehlerfenster mehr über dem Spiel: Vendetta läuft weiter, unten steht ein Hinweis, beim ersten Fehler kommt eine Windows-Benachrichtigung.
+- Auch Fehler, die die Erweckung selbst abfängt (Lauf, Test, Hintergrund), werden notiert. Derselbe Fehler wird nur ab und zu mitgezählt, damit die Datei klein bleibt.
+- Einstellungen: Knopf „Fehlerprotokoll öffnen“.
 
-## Außerdem seit Version 1.6.3
+## Außerdem seit Version 2.0.0
 
-**Offene Fenster umbenennen**
+**Rappelz Erweckung**
 
-- Auf „Instanzen“ steht jetzt eine Liste aller offenen Fenster. Rechtsklick oder Doppelklick: Titel ändern. Schreibt ein Spiel seinen Titel ständig neu (z. B. mit FPS), setzt Vendetta den eigenen immer wieder.
-- Außerdem per Rechtsklick: Titel zurücksetzen, an eine Instanz binden, nach vorne holen, verstecken und anzeigen, Programm beenden. Verstecktes kommt beim Beenden von Vendetta zurück.
+- Bei der Erweckung (Awakened Bonuses) zählen gleiche Stats zusammen: Wisdom +32 und Wisdom +38 ergeben 70, Min und Max gelten für die Summe. Im Log steht „Wisdom=+70 (+32 +38)“, die Chancen-Anzeige rechnet ebenso.
+- Hat ein Item beides, steht links das Item mit [Awakened Bonuses] und rechts [Effect of Identification]. Jede Art liest nur ihre eigene Spalte von oben nach unten, Texte aus Fenstern daneben (z. B. Chat) werden nicht mehr mitgelesen.
+- Ist eine Zeile nicht sicher gelesen, hält der Bot an, statt ein gutes Item wegzurollen. Eine nur halb gelesene Zeile wird nicht mehr doppelt gezählt.
+- Die Haken-Spalte (✓ / ✗) in der Zielliste ist weg: Jede Zeile ist ein Ziel. Kommt ein Stat ein zweites Mal dazu, ersetzt er die alte Zeile. Früher ausgeschaltete Zeilen fallen beim Update weg.
+- Kommt ein Treffer erst nach „keine Änderung“ an, steht er jetzt auch im Log und unter „Bester Wurf“.
 
-**Oberfläche aufgeräumt**
+**Tasten-Test im Hintergrund** (Einstellungen)
 
-- Eingabefelder haben einen Rahmen und sind wieder zu sehen, die Makro-Tabelle hat eine lesbare Kopfzeile.
-- Die Erweckung hat einen eigenen Reiter und auf der Startseite ein eigenes Symbol.
-- Knöpfe leuchten unter der Maus auf, über 100 Knöpfe und Felder erklären sich mit einem Hinweistext.
-- Ausgewählte Zeilen sind türkis statt blau, die Statuszeile zeigt nur noch, was zur Seite passt, überall heißt es „Preset“.
-
-**Rappelz Erweckung – Chancen-Anzeige**
-
-- Neben „STEUERUNG“ steht jetzt, wie selten deine Ziele zusammen sind und wie lange es im Schnitt dauert, in der Zielliste die Chance jeder einzelnen Zeile.
-- Ein Klick zeigt die Einzelheiten: jedes Ziel für sich, alle zusammen und „Was wäre wenn“ (ein Ziel weglassen oder senken).
-- Gerechnet wird mit deinen eigenen Protokollen, getrennt nach Item. Berücksichtigt wird auch, dass Slots und Stats zusammenhängen und sich manche Stats ausschließen.
-- Kam eine Kombination noch nie vor, wird sie rot und mit Grund angezeigt. Gestartet werden kann trotzdem.
-- Im Lauf: Wurfzahl und „Chance bis hier“.
-
-**Makro, Clicker, Tasten und Klickpunkte im Hintergrund – neu gebaut**
-
-- Neuer Schalter „Hintergrund“ und Knopf „Fenster“ oben rechts. Eingeschaltet klickt und tippt Vendetta nur noch im Spielfenster, die echte Maus und Tastatur werden nie benutzt. Das Spiel darf verdeckt sein.
-- Klicks gehen nicht mehr verloren: Vendetta fährt die Stelle erst an, wartet, klickt und hält die Taste lange genug (wie bei der Erweckung).
-- Mehrere Instanzen und Aufgaben (Makro, Tasten-Reihe, Einzeltaste, Klickpunkte) laufen jetzt wirklich gleichzeitig, auch neben der Erweckung. Bisher lief immer nur die zuletzt gestartete.
-- Positionen gelten im Spielfenster: Wird das Fenster verschoben, klicken neu aufgenommene Makros und die feste Position trotzdem richtig.
-- Das Spielfenster wird gemerkt und nach einem Neustart wiedergefunden. Schließt sich das Spiel, wartet das Makro, statt woanders weiterzuklicken.
-- Klicks warten, solange deine Maus im Spiel ist oder das Spiel minimiert ist (abschaltbar unter Einstellungen). Tasten laufen weiter.
-- Tippen in anderen Programmen (z. B. Enter in Discord) pausiert das Makro im Hintergrund nicht mehr.
-- Behoben: doppelte Buchstaben, falsche Codes für Shift/Strg/Alt, gehaltene Tasten wurden vom Spiel losgelassen, das Spiel blieb nach dem Stopp als „aktiv“ gemeldet.
-- „Hintergrund“ ist nach dem Update zuerst ausgeschaltet und geht von selbst an, sobald ein Fenster gewählt wird.
+- Schickt eine Taste im Hintergrund an das Spiel der gewählten Instanz und prüft am Spielbild, ob sie angekommen ist. Am besten eine Taste, die ein Fenster öffnet (z. B. Inventar). Sie wird zweimal gedrückt, damit es wieder zugeht.
+- Kommt sie mit deiner Einstellung nicht an, probiert der Test die anderen Arten durch (Post/Send, Aktiv halten) und bietet an, die passende zu übernehmen.
+- Kann Vendetta das Spielbild nicht lesen, fragt der Test nach, ob sich im Spiel etwas getan hat.
