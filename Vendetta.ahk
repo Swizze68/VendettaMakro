@@ -20,11 +20,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 2.4.0
+;@Ahk2Exe-SetVersion 2.5.1
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "2.4.0"
+APPVERSION := "2.5.1"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -7167,7 +7167,7 @@ ErwInit() {
     Erweckung.OnThrow := ErwThrow
     Erweckung.OnFail := ErrLog
     Erweckung.OnBefore := ErwFlush
-    Erweckung.OnStart := (d) => ErwHg.Start(d)
+    Erweckung.OnStart := ErwOnStart          ; jeder echte Start (Knopf und F10-Taste der Lib)
     ; frühere Version wertete beide Abschnitte zusammen aus -> auf Identifikation festlegen
     if Erweckung.Sects().Length != 1
         Erweckung.SetArt("Identification")
@@ -7352,11 +7352,25 @@ ErwAction(what, *) {
         Erweckung.StartCalibration()
     else if (what = "test")
         Erweckung.Test()
-    else if (what = "run") {
-        Erweckung.Start(3000)       ; 3 s Zeit, um ins Spiel zu wechseln
-        if Erweckung.Running        ; wie beim Makro: Fenster weg, nur die Maske bleibt (mit rotem Schein)
-            ToMini()
-    }
+    else if (what = "run")
+        Erweckung.Start(3000)       ; 3 s Zeit, um ins Spiel zu wechseln (Mini-Icon kommt über ErwOnStart)
+}
+
+; Jeder echte Start der Erweckung kommt hier vorbei: Knopf, Übersicht und die Start/Stopp-Taste (F10), die die Lib selbst
+; registriert und die ErwAction nie sieht (deshalb kam das Mini-Icon in 2.4.0 nur beim Knopf). Test, Kalibrierung und
+; Hintergrund-Test laufen nicht über Start, dort bleibt das Fenster offen.
+ErwOnStart(delayMs) {
+    took := ErwHg.Start(delayMs)        ; Hintergrund-Modus übernimmt den Start, wenn er an ist
+    SetTimer(ErwMiniLater, -1)          ; ob die Erweckung wirklich läuft, steht erst nach Start fest (Abbruch bei der Rückfrage)
+    return took
+}
+
+; wie beim Makro: Fenster weg, nur die Maske bleibt (mit rotem Schein)
+ErwMiniLater() {
+    if !Erweckung.Running
+        return
+    UpdateInfo()                        ; Bild gleich auf Rot, sonst erscheint die Maske bis zu 100 ms weiß
+    ToMini()
 }
 
 ; Hintergrund-Test (RappelzHintergrund.ahk): prüft nur, klickt nie

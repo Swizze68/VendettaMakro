@@ -1,3 +1,8 @@
+## Neu in 2.5.1
+
+- Rappelz Erweckung: Das Mini-Icon mit rotem Schein kam bisher nur beim Start über den Knopf „ERWECKUNG STARTEN“. Jetzt verkleinert sich Vendetta auch beim Start mit der Start/Stopp-Taste der Erweckung (F10) zur Maske.
+- Die Maske ist beim Start gleich rot (vorher kurz weiß).
+
 ## Neu in 2.4.0
 
 - Mini-Icon jetzt auch bei der Rappelz Erweckung: Beim Start verschwindet das Fenster und nur die Maske bleibt, wie beim Makro (Einstellung „Beim Start zum Icon verkleinern“).
