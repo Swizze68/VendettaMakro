@@ -1486,7 +1486,7 @@ AutoHoehe=800
     static JudgeSkill(texts, t) {
         extra := []
         for n in t.skills
-            extra.Push({name: n, fold: this.FoldSkill(n)})
+            extra.Push({name: n, fold: this.FoldSkill(n), alt: this.SkillDeFold(n)})
         votes := Map(), unknown := "", maybe := false, pool := this.SkillPool(t.skills)
         for text in texts
             for s in this.SkillLines(text) {
@@ -1495,10 +1495,8 @@ AutoHoehe=800
                     votes[n.name] := votes.Get(n.name, 0) + 1
                 else {
                     unknown := s
-                    ; könnte das verstümmelte Ziel sein?
-                    for x in extra
-                        maybe := maybe || this.Dist(this.FoldSkill(s), x.fold) / Max(StrLen(x.fold), StrLen(this.FoldSkill(s)), 1) <= 0.6
-                            || (StrLen(this.FoldSkill(s)) >= 4 && InStr(x.fold, this.FoldSkill(s)))
+                    ; könnte das verstümmelte Ziel sein? Nicht, wenn es klar ein anderer Skill ist
+                    maybe := maybe || (this.LikeTarget(this.FoldSkill(s), extra) && !this.OtherSkill(s, extra))
                 }
             }
         mine := 0, other := 0, top := "", topN := 0
@@ -1520,6 +1518,82 @@ AutoHoehe=800
             return {state: maybe ? "unsure" : "miss", show: unknown "?"}
         }
         return {state: !mine ? "miss" : mine > other ? "hit" : "unsure", show: top}
+    }
+
+    ; deutscher Name eines Skills, zusammengefaltet ("" = Skill nicht in der Liste)
+    static SkillDeFold(name) {
+        for s in this.Skills()
+            if (s.name = name)
+                return s.foldDe
+        return ""
+    }
+
+    ; Abweichung vom nächsten Ziel 0..1 (0 = gleich), am englischen oder deutschen Namen
+    static TargetRel(f, extra) {
+        r := 9
+        for x in extra
+            for xf in [x.fold, x.alt]
+                if (xf != "")
+                    r := Min(r, this.Dist(f, xf) / Max(StrLen(xf), StrLen(f), 1))
+        return r
+    }
+
+    ; Anfang oder Stück eines Ziels (Name umgebrochen oder abgeschnitten), auch mit einzelnen Lesefehlern
+    static TargetStart(f, extra) {
+        if (StrLen(f) < 4)
+            return false
+        for x in extra
+            for xf in [x.fold, x.alt]
+                if (xf != "" && (InStr(xf, f) || this.Dist(f, SubStr(xf, 1, StrLen(f))) <= StrLen(f) * 0.34))
+                    return true
+        return false
+    }
+
+    ; unbekannte Skill-Zeile, die das verstümmelte Ziel sein könnte (lieber anhalten als ein gutes Item wegrollen)
+    static LikeTarget(f, extra) {
+        return this.TargetRel(f, extra) <= 0.6 || this.TargetStart(f, extra)
+    }
+
+    ; Unbekannte Skill-Zeile, die klar ein anderer Skill ist: ganzer Name eines bekannten Skills, auch einer anderen
+    ; Klasse ("Lavvine" = Lawine lag mit 0,6 genau an der Grenze zu "Corpse Mine" und hielt den Bot an), oder der Anfang
+    ; eines umgebrochenen Namens ("Massen" von "Massen HP-Regeneration"), der nicht zum Ziel passt.
+    static OtherSkill(s, extra) {
+        static cache := Map()          ; dieselben Namen kommen ständig wieder
+        f := this.FoldSkill(s)
+        if (f = "")
+            return false
+        key := f
+        for x in extra
+            key .= "|" x.name
+        if cache.Has(key)
+            return cache[key]
+        if (cache.Count > 5000)
+            cache.Clear()
+        return cache[key] := this.OtherSkillNow(s, f, extra)
+    }
+
+    static OtherSkillNow(s, f, extra) {
+        n := this.NearestSkill(s, extra)            ; alle Skills, nicht nur die der Ziel-Klassen
+        if (this.SkillFits(n) && !this.IsTargetName(n.name, extra) && n.rel <= 0.2 && this.TargetRel(f, extra) >= n.rel + 0.3)
+            return true
+        if (StrLen(f) < 5 || this.TargetStart(f, extra))
+            return false
+        tol := StrLen(f) * 0.15
+        for x in this.Skills() {
+            if this.IsTargetName(x.name, extra)
+                continue
+            for xf in [x.fold, x.foldDe]
+                if (StrLen(xf) > StrLen(f) && this.Dist(f, SubStr(xf, 1, StrLen(f))) <= tol)
+                    return true
+        }
+        return false
+    }
+
+    static IsTargetName(name, extra) {
+        for x in extra
+            if (x.name = name)
+                return true
+        return false
     }
 
     ; Zeile für den Zielwerte-Editor; mehrere Skills = einer davon reicht

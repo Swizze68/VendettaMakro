@@ -1,3 +1,8 @@
+## Neu in 2.5.2
+
+- Rappelz Erweckung, Skill als Ziel: Der Bot hielt manchmal mit „Skill unklar“ an, obwohl im Tooltip klar ein anderer Skill stand – z. B. „Lawine“ (gelesen als „Lavvine“) bei Ziel Corpse Mine oder nur der Anfang eines langen Namens, der im Tooltip umbricht („Massen …“, „Kleine …“). Solche Skills erkennt er jetzt und rollt weiter.
+- Umgekehrt hält er jetzt sicher an, wenn nur ein Stück des deutschen Namens deines Ziels zu lesen ist (z. B. „Leichen…“ für Corpse Mine), statt das Item wegzurollen.
+
 ## Neu in 2.5.1
 
 - Rappelz Erweckung: Das Mini-Icon mit rotem Schein kam bisher nur beim Start über den Knopf „ERWECKUNG STARTEN“. Jetzt verkleinert sich Vendetta auch beim Start mit der Start/Stopp-Taste der Erweckung (F10) zur Maske.
