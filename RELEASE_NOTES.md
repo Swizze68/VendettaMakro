@@ -1,3 +1,10 @@
+## Neu in 2.5.3
+
+- Rappelz Erweckung, Skill als Ziel: Der Bot meldete manchmal einen Treffer, obwohl ein ganz anderer Skill im Tooltip stand – z. B. „TREFFER: Grim Attrition“ bei „Oracle: +1 Premonition“. Er hat nur mit den Skills der Klassen deines Ziels verglichen. Jetzt prüft er jeden möglichen Treffer gegen die Skills aller Klassen und rollt weiter, wenn ein anderer Skill klar besser passt.
+- Rappelz Erweckung: zweite Min/Max-Liste für die Höllen-Waffen (Lv 195). Aufruf mit **Shift+F7** auf der Seite „Rappelz Erweckung“ oder über den neuen Knopf unten im Min/Max-Fenster (F7). Nochmal drücken oder Esc schließt sie.
+- Die Liste kommt aus der Datei `Min_Max_Liste_Hoellenwaffen.txt` im Ordner von Vendetta und wird bei jedem Öffnen neu gelesen. Fehlt die Datei, steht ein Hinweis in der Statuszeile.
+- Die Taste lässt sich in der `RappelzErweckung.ini` unter `[Tasten] MinMaxHoelle` ändern. Wie F7 gilt sie nur, solange Vendetta die Erweckungs-Seite zeigt (oder eine der Listen vorne ist), und während eines Laufs bleibt die Liste zu.
+
 ## Neu in 2.5.2
 
 - Rappelz Erweckung, Skill als Ziel: Der Bot hielt manchmal mit „Skill unklar“ an, obwohl im Tooltip klar ein anderer Skill stand – z. B. „Lawine“ (gelesen als „Lavvine“) bei Ziel Corpse Mine oder nur der Anfang eines langen Namens, der im Tooltip umbricht („Massen …“, „Kleine …“). Solche Skills erkennt er jetzt und rollt weiter.

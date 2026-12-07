@@ -20,11 +20,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 2.5.2
+;@Ahk2Exe-SetVersion 2.5.3
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "2.5.2"
+APPVERSION := "2.5.3"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -1307,7 +1307,7 @@ Btn(10, 702, 285, 104, 28, "✖ Entfernen", ErwRemoveRow, , CREDTXT)
 Btn(10, 812, 285, 112, 28, "↶ Rückgängig", ErwUndoClick)
 Btn(10, 930, 285, 70, 28, "Leeren", ErwClearTargets, , CREDTXT)
 btnErwRg := Btn(10, 1006, 285, 126, 28, "☰ Min/Max", ErwRanges)
-erwRg := ""
+erwRg := "", erwHl := "", erwHlBox := "", erwHlKey := ""
 ErwSetStat(Erweckung.StatOf("Critical Power"))
 Lbl(10, 604, 318, 70, "Treffer", CMUTED, 28)
 Choice(10, "erwmode", ["alle", "mindestens"], 676, 318, 110, 28, "alle", 6)
@@ -7178,32 +7178,58 @@ ErwInit() {
     ErwBindRanges(k)
 }
 
-; Taste für die Min/Max-Liste ([Tasten] MinMax in der .ini, sonst F7). Gilt nur, solange Vendetta
-; vorne ist und die Seite "Rappelz Erweckung" zeigt; überall sonst bleibt die Taste unberührt.
+; Tasten für die Min/Max-Listen ([Tasten] MinMax in der .ini, sonst F7; [Tasten] MinMaxHoelle, sonst Shift+F7).
+; Gelten nur, solange Vendetta vorne ist und die Seite "Rappelz Erweckung" zeigt (oder eine der Listen);
+; überall sonst bleiben die Tasten unberührt.
 ErwBindRanges(used) {
+    global erwHlKey
     key := Trim(Erweckung.Ini("Tasten", "MinMax", "F7"))
-    for name, u in used
+    hk := Trim(Erweckung.Ini("Tasten", "MinMaxHoelle", "+F7"))
+    for name, u in used {
         if (u = key)
             key := ""           ; schon für Kalibrieren/Punkt/Start/Test vergeben
-    if key = ""
-        return
-    HotIf(ErwRangesKeyOk)
-    try {
-        Hotkey(key, ErwRangesKey.Bind(LTrim(key, "^!+#<>*~$")))
-        SetTxt(btnErwRg, "☰ Min/Max (" key ")")
+        if (u = hk)
+            hk := ""
     }
+    if (hk = key)
+        hk := ""
+    HotIf(ErwRangesKeyOk)
+    if (key != "")
+        try {
+            Hotkey(key, ErwRangesKey.Bind(LTrim(key, "^!+#<>*~$"), ErwRanges))
+            SetTxt(btnErwRg, "☰ Min/Max (" key ")")
+        }
+    erwHlKey := ""
+    if (hk != "")
+        try {
+            Hotkey(hk, ErwRangesKey.Bind(LTrim(hk, "^!+#<>*~$"), ErwHoelle))
+            erwHlKey := hk
+        }
     HotIf()
+    Tip(btnErwRg, "Nachschlagen: kleinster und größter Wert jedes Stats."
+        . (erwHlKey != "" ? "`nHöllen-Waffen (Lv 195): " KeyLabel(erwHlKey) : ""))
 }
 
 ; gedrückt halten = einmal (sonst flackert die Liste durch die Tastenwiederholung)
-ErwRangesKey(name, *) {
-    ErwRanges()
+ErwRangesKey(name, fn, *) {
+    fn()
     try KeyWait(name, "T5")
 }
 
 ErwRangesKeyOk(*) {
     hw := WinExist("A")
-    return (hw = g.Hwnd && curPage = 10) || (IsObject(erwRg) && hw = erwRg.Hwnd)
+    return (hw = g.Hwnd && curPage = 10) || (IsObject(erwRg) && hw = erwRg.Hwnd) || (IsObject(erwHl) && hw = erwHl.Hwnd)
+}
+
+; "+F7" -> "Shift+F7" (für Knöpfe und Hinweise)
+KeyLabel(k) {
+    static mods := Map("^", "Strg+", "!", "Alt+", "+", "Shift+", "#", "Win+")
+    prefix := ""
+    while (StrLen(k) > 1 && mods.Has(SubStr(k, 1, 1))) {
+        prefix .= mods[SubStr(k, 1, 1)]
+        k := SubStr(k, 2)
+    }
+    return prefix k
 }
 
 ErwLoadUI(*) {
@@ -7583,6 +7609,13 @@ ErwBuildRanges(opt) {
     w.Add("Text", Format("x14 y+10 w500 c{} Background{}", CMUTED, CBG),
         "Slots: 2 bis 4. Alle anderen Werte stammen aus den Spieldateien.`n"
         . "Für die Erweckung stehen dort keine Min/Max-Werte.")
+    ; zweite Liste: Höllen-Waffen (Lv 195)
+    w.SetFont("s10 norm")
+    hb := w.Add("Text", Format("x14 y+10 w500 h28 +0x200 +0x100 Center c{} Background{}", CTXT, CPANEL2),
+        "☰  Höllen-Waffen (Lv 195)" (erwHlKey != "" ? "  ·  " KeyLabel(erwHlKey) : ""))
+    hb.bg := CPANEL2
+    hotMap[hb.Hwnd] := hb
+    hb.OnEvent("Click", (*) => ErwHoelle())
     w.OnEvent("Escape", (*) => w.Hide())
     w.OnEvent("Close", (*) => w.Hide())
     DarkTitle(w.Hwnd)
@@ -7595,6 +7628,66 @@ ErwRangesHide() {
         erwChWin.Hide()
     if IsObject(erwRg)
         erwRg.Hide()
+    if IsObject(erwHl)
+        erwHl.Hide()
+}
+
+; Min/Max-Liste der Höllen-Waffen: zeigt Min_Max_Liste_Hoellenwaffen.txt aus dem Ordner von Vendetta
+; (jedes Mal neu gelesen, die Datei lässt sich also ohne neue Version ändern). Nochmal oder Esc schließt.
+ErwHoelle(*) {
+    global erwHl
+    if IsObject(erwHl) && DllCall("IsWindowVisible", "Ptr", erwHl.Hwnd) {
+        erwHl.Hide()
+        return
+    }
+    if Erweckung.Running {
+        SetInfo("Die Min/Max-Liste gibt es erst nach dem Lauf – sie könnte sonst mitgelesen werden.")
+        return
+    }
+    hlFile := A_ScriptDir "\Min_Max_Liste_Hoellenwaffen.txt"
+    if !FileExist(hlFile) {
+        SetInfo("Liste fehlt: Min_Max_Liste_Hoellenwaffen.txt gehört in den Ordner von Vendetta.")
+        return
+    }
+    try hlText := FileRead(hlFile, "UTF-8")
+    catch {
+        SetInfo("Min_Max_Liste_Hoellenwaffen.txt lässt sich nicht lesen.")
+        return
+    }
+    first := !IsObject(erwHl)
+    if first
+        erwHl := ErwBuildHoelle("+Owner" g.Hwnd)
+    erwHlBox.Value := hlText
+    erwHl.Show(first ? "AutoSize" : "")
+    SendMessage(0xB1, 0, 0, erwHlBox)       ; nichts markiert, Anfang der Liste
+    SendMessage(0xB7, 0, 0, erwHlBox)
+}
+
+ErwBuildHoelle(opt) {
+    global erwHlBox
+    w := Gui(opt " +Resize -MinimizeBox -MaximizeBox", "Vendetta Min/Max – Höllen-Waffen")
+    w.BackColor := CBG
+    w.MarginX := 14, w.MarginY := 12
+    w.SetFont("s11 bold cFFFFFF", "Segoe UI")
+    w.Add("Text", Format("x14 y10 w1040 h24 Background{}", CBG), "MIN/MAX-WERTE – HÖLLEN-WAFFEN (LV 195)")
+    w.SetFont("s9 norm c" CMUTED, "Segoe UI")
+    w.Add("Text", Format("x14 y34 w1040 h20 Background{}", CBG), "Identifikation  ·  aus Min_Max_Liste_Hoellenwaffen.txt im Ordner von Vendetta  ·  "
+        . (erwHlKey != "" ? KeyLabel(erwHlKey) " oder " : "") "Esc schließt")
+    w.SetFont("s9 norm c" CTXT, "Consolas")
+    erwHlBox := w.Add("Edit", Format("x14 y58 w1040 h560 Multi ReadOnly -Wrap VScroll HScroll -E0x200 c{} Background{}", CTXT, CROW))
+    DarkCtl(erwHlBox, "DarkMode_Explorer")
+    DllCall("SendMessage", "ptr", erwHlBox.Hwnd, "uint", 0xC5, "ptr", 0x7FFFFFFE, "ptr", 0)      ; keine Längenbegrenzung
+    w.OnEvent("Size", ErwHoelleSize)
+    w.OnEvent("Escape", (*) => w.Hide())
+    w.OnEvent("Close", (*) => w.Hide())
+    DarkTitle(w.Hwnd)
+    return w
+}
+
+ErwHoelleSize(gw, mm, cw, ch) {
+    if (mm = -1)
+        return
+    erwHlBox.Move(, , Max(200, cw - 28), Max(120, ch - 72))
 }
 
 ; Skill als Ziel (Klasse nur zur Anzeige)

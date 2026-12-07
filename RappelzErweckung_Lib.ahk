@@ -1491,9 +1491,20 @@ AutoHoehe=800
         for text in texts
             for s in this.SkillLines(text) {
                 n := this.NearestSkill(s, extra, pool)
-                if this.SkillFits(n)
-                    votes[n.name] := votes.Get(n.name, 0) + 1
-                else {
+                if this.SkillFits(n) {
+                    ; Gegenprobe mit den Skills aller Klassen: "Premonition" (Oracle) passte unter den
+                    ; Skills der Ziel-Klassen am ehesten zu "Grim Attrition" und galt als Treffer
+                    ; (genau gelesene Namen brauchen keine Gegenprobe)
+                    a := n.rel > 0 ? this.NearestAll(s, extra) : n
+                    if (a.name = n.name || !this.SkillFits(a) || a.rel > n.rel)
+                        votes[n.name] := votes.Get(n.name, 0) + 1
+                    else if (a.rel <= n.rel - 0.1)
+                        votes[a.name] := votes.Get(a.name, 0) + 1      ; klar ein anderer Skill
+                    else {
+                        unknown := s                                   ; liegt zwischen zwei Skills
+                        maybe := maybe || this.IsTargetName(n.name, extra) || this.IsTargetName(a.name, extra)
+                    }
+                } else {
                     unknown := s
                     ; könnte das verstümmelte Ziel sein? Nicht, wenn es klar ein anderer Skill ist
                     maybe := maybe || (this.LikeTarget(this.FoldSkill(s), extra) && !this.OtherSkill(s, extra))
@@ -1572,8 +1583,21 @@ AutoHoehe=800
         return cache[key] := this.OtherSkillNow(s, f, extra)
     }
 
+    ; nächster Skill aller Klassen (gemerkt, dieselben Namen kommen ständig wieder)
+    static NearestAll(s, extra) {
+        static cache := Map()
+        key := this.FoldSkill(s)
+        for x in extra
+            key .= "|" x.name
+        if cache.Has(key)
+            return cache[key]
+        if (cache.Count > 5000)
+            cache.Clear()
+        return cache[key] := this.NearestSkill(s, extra)
+    }
+
     static OtherSkillNow(s, f, extra) {
-        n := this.NearestSkill(s, extra)            ; alle Skills, nicht nur die der Ziel-Klassen
+        n := this.NearestAll(s, extra)              ; alle Skills, nicht nur die der Ziel-Klassen
         if (this.SkillFits(n) && !this.IsTargetName(n.name, extra) && n.rel <= 0.2 && this.TargetRel(f, extra) >= n.rel + 0.3)
             return true
         if (StrLen(f) < 5 || this.TargetStart(f, extra))
