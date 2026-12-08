@@ -20,11 +20,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 2.5.3
+;@Ahk2Exe-SetVersion 2.5.5
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "2.5.3"
+APPVERSION := "2.5.5"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -1307,7 +1307,7 @@ Btn(10, 702, 285, 104, 28, "✖ Entfernen", ErwRemoveRow, , CREDTXT)
 Btn(10, 812, 285, 112, 28, "↶ Rückgängig", ErwUndoClick)
 Btn(10, 930, 285, 70, 28, "Leeren", ErwClearTargets, , CREDTXT)
 btnErwRg := Btn(10, 1006, 285, 126, 28, "☰ Min/Max", ErwRanges)
-erwRg := "", erwHl := "", erwHlBox := "", erwHlKey := ""
+erwRg := "", erwHl := "", erwHlKey := "", erwRgKey := "", erwHlType := 1
 ErwSetStat(Erweckung.StatOf("Critical Power"))
 Lbl(10, 604, 318, 70, "Treffer", CMUTED, 28)
 Choice(10, "erwmode", ["alle", "mindestens"], 676, 318, 110, 28, "alle", 6)
@@ -7182,7 +7182,7 @@ ErwInit() {
 ; Gelten nur, solange Vendetta vorne ist und die Seite "Rappelz Erweckung" zeigt (oder eine der Listen);
 ; überall sonst bleiben die Tasten unberührt.
 ErwBindRanges(used) {
-    global erwHlKey
+    global erwHlKey, erwRgKey
     key := Trim(Erweckung.Ini("Tasten", "MinMax", "F7"))
     hk := Trim(Erweckung.Ini("Tasten", "MinMaxHoelle", "+F7"))
     for name, u in used {
@@ -7194,10 +7194,12 @@ ErwBindRanges(used) {
     if (hk = key)
         hk := ""
     HotIf(ErwRangesKeyOk)
+    erwRgKey := ""
     if (key != "")
         try {
             Hotkey(key, ErwRangesKey.Bind(LTrim(key, "^!+#<>*~$"), ErwRanges))
             SetTxt(btnErwRg, "☰ Min/Max (" key ")")
+            erwRgKey := key
         }
     erwHlKey := ""
     if (hk != "")
@@ -7581,45 +7583,124 @@ ErwRanges(*) {
     }
     if !IsObject(erwRg)
         erwRg := ErwBuildRanges("+Owner" g.Hwnd)
-    erwRg.Show("AutoSize")
+    ErwShowBeside(erwRg, erwHl)
 }
 
 ErwBuildRanges(opt) {
-    w := Gui(opt " -MinimizeBox -MaximizeBox", "Vendetta Min/Max")
+    return ErwTableWin(opt, "Vendetta Min/Max", "MIN/MAX-WERTE", Erweckung.RangeList()
+        , "Slots: 2 bis 4. Alle anderen Werte stammen aus den Spieldateien.`n"
+        . "Für die Erweckung stehen dort keine Min/Max-Werte."
+        , "☰  Höllen-Waffen (Lv 195)" (erwHlKey != "" ? "  ·  " KeyLabel(erwHlKey) : ""), ErwHoelleOpen)
+}
+
+; Fenster mit der Tabelle Stat | Deutsch | Min | Max – F7 und Shift+F7 sehen gleich aus.
+; list = [{title, rows: [{en, de, min, max}]}], unten ein Knopf zur anderen Liste.
+; pick = Text einer Auswahl über der Tabelle (Klick → pickFn), rowsN = Mindesthöhe der Liste in Zeilen
+ErwTableWin(opt, caption, heading, list, foot, btnText, btnFn, pick := "", pickFn := "", rowsN := 0) {
+    w := Gui(opt " -MinimizeBox -MaximizeBox", caption)
     w.BackColor := CBG
     w.SetFont("s10 c" CTXT, "Segoe UI")
     w.MarginX := 14, w.MarginY := 12
-    w.Add("Text", Format("x14 y10 w500 h24 c{} Background{}", "FFFFFF", CBG), "MIN/MAX-WERTE").SetFont("s11 bold")
-    list := Erweckung.RangeList(), n := 0
+    w.Add("Text", Format("x14 y10 w500 h24 c{} Background{}", "FFFFFF", CBG), heading).SetFont("s11 bold")
+    y := 40
+    if (pick != "") {
+        pk := w.Add("Text", Format("x14 y40 w500 h28 +0x200 +0x100 c{} Background{}", CTXT, CPANEL2), pick)
+        pk.bg := CPANEL2
+        hotMap[pk.Hwnd] := pk
+        pk.OnEvent("Click", (*) => pickFn())
+        w.pick := pk
+        y := 74
+    }
+    n := 0
     for b in list
         n += b.rows.Length + 1
+    n := Max(n, rowsN)
     ; eigene Kopfzeile: die der Liste ist im dunklen Design kaum lesbar
     w.SetFont("s9 bold")
     for h in [["  Stat", 14, 130, ""], ["  Deutsch", 144, 222, ""], ["Min  ", 366, 64, "Right"], ["Max  ", 430, 64, "Right"], ["", 494, 20, ""]]
-        w.Add("Text", Format("x{} y40 w{} h24 +0x200 {} c{} Background{}", h[2], h[3], h[4], CMUTED, CFIELD), h[1])
+        w.Add("Text", Format("x{} y{} w{} h24 +0x200 {} c{} Background{}", h[2], y, h[3], h[4], CMUTED, CFIELD), h[1])
     w.SetFont("s9 norm")
-    lvR := w.Add("ListView", Format("x14 y64 w500 r{} -Multi -Hdr -E0x200 +LV0x10000 Background{} c{}", n, CROW, CTXT), ["Stat", "Deutsch", "Min", "Max"])
+    lvR := w.Add("ListView", Format("x14 y{} w500 r{} -Multi -Hdr -E0x200 +LV0x10000 Background{} c{}", y + 24, n, CROW, CTXT), ["Stat", "Deutsch", "Min", "Max"])
     DarkCtl(lvR, "DarkMode_Explorer")
-    for b in list {
-        lvR.Add(, "", "—  " b.title "  —")
-        for r in b.rows
-            lvR.Add(, r.en, r.de, ErwNum(r.min), ErwNum(r.max))
-    }
+    ErwTableFill(lvR, list)
     lvR.ModifyCol(1, 130), lvR.ModifyCol(2, 222), lvR.ModifyCol(3, "64 Right"), lvR.ModifyCol(4, "64 Right")
-    w.Add("Text", Format("x14 y+10 w500 c{} Background{}", CMUTED, CBG),
-        "Slots: 2 bis 4. Alle anderen Werte stammen aus den Spieldateien.`n"
-        . "Für die Erweckung stehen dort keine Min/Max-Werte.")
-    ; zweite Liste: Höllen-Waffen (Lv 195)
+    w.lv := lvR
+    w.foot := w.Add("Text", Format("x14 y+10 w500 c{} Background{}", CMUTED, CBG), foot)
     w.SetFont("s10 norm")
-    hb := w.Add("Text", Format("x14 y+10 w500 h28 +0x200 +0x100 Center c{} Background{}", CTXT, CPANEL2),
-        "☰  Höllen-Waffen (Lv 195)" (erwHlKey != "" ? "  ·  " KeyLabel(erwHlKey) : ""))
+    hb := w.Add("Text", Format("x14 y+10 w500 h28 +0x200 +0x100 Center c{} Background{}", CTXT, CPANEL2), btnText)
     hb.bg := CPANEL2
     hotMap[hb.Hwnd] := hb
-    hb.OnEvent("Click", (*) => ErwHoelle())
+    hb.OnEvent("Click", (*) => btnFn())
     w.OnEvent("Escape", (*) => w.Hide())
     w.OnEvent("Close", (*) => w.Hide())
     DarkTitle(w.Hwnd)
     return w
+}
+
+; Tabelle (neu) füllen; seen = ",1,4," → diese Zeilen (ohne Überschriften gezählt) mit ✓
+ErwTableFill(lv, list, seen := "") {
+    lv.Opt("-Redraw")
+    lv.Delete()
+    k := 0
+    for b in list {
+        lv.Add(, "", "—  " b.title "  —")
+        for r in b.rows {
+            k++
+            lv.Add(, r.en (InStr(seen, "," k ",") ? "  ✓" : ""), r.de, ErwNum(r.min), ErwNum(r.max))
+        }
+    }
+    lv.Opt("+Redraw")
+}
+
+; zeigen; ist das andere Min/Max-Fenster offen, daneben statt darüber
+ErwShowBeside(w, other) {
+    if IsObject(other) && DllCall("IsWindowVisible", "Ptr", other.Hwnd) {
+        w.Show("AutoSize Hide")
+        WinGetPos(&ox, &oy, &ow, &oh, other)
+        WinGetPos(, , &ww, &wh, w)
+        if (mon := ErwMonOf(ox + ow // 2, oy + oh // 2)) {
+            MonitorGetWorkArea(mon, &mL, &mT, &mR, &mB)
+            p := ErwBesidePos(ox, oy, ow, ww, wh, mL, mT, mR, mB)
+            w.Show("x" p[1] " y" p[2] " AutoSize")
+            return
+        }
+    }
+    w.Show("AutoSize")
+}
+
+; rechts daneben, sonst links, sonst an den rechten Rand – immer ganz auf dem Bildschirm
+ErwBesidePos(ox, oy, ow, ww, wh, mL, mT, mR, mB) {
+    x := ox + ow + 8
+    if (x + ww > mR)
+        x := ox - ww - 8
+    if (x < mL)
+        x := mR - ww
+    return [Max(mL, x), Max(mT, Min(oy, mB - wh))]
+}
+
+; Bildschirm, auf dem der Punkt liegt (0 = keiner)
+ErwMonOf(x, y) {
+    Loop MonitorGetCount() {
+        MonitorGet(A_Index, &mL, &mT, &mR, &mB)
+        if (x >= mL && x < mR && y >= mT && y < mB)
+            return A_Index
+    }
+    return 0
+}
+
+; Knöpfe in den Listen: das andere Fenster zeigen (ist es schon offen, nur nach vorne holen)
+ErwRangesOpen() {
+    if IsObject(erwRg) && DllCall("IsWindowVisible", "Ptr", erwRg.Hwnd) {
+        try WinActivate(erwRg)
+    } else
+        ErwRanges()
+}
+
+ErwHoelleOpen() {
+    if IsObject(erwHl) && DllCall("IsWindowVisible", "Ptr", erwHl.Hwnd) {
+        try WinActivate(erwHl)
+    } else
+        ErwHoelle()
 }
 
 ; vor Lauf und Test ausblenden: die Texterkennung soll die Liste nicht mitlesen
@@ -7632,8 +7713,7 @@ ErwRangesHide() {
         erwHl.Hide()
 }
 
-; Min/Max-Liste der Höllen-Waffen: zeigt Min_Max_Liste_Hoellenwaffen.txt aus dem Ordner von Vendetta
-; (jedes Mal neu gelesen, die Datei lässt sich also ohne neue Version ändern). Nochmal oder Esc schließt.
+; Min/Max-Liste der Höllen-Waffen (Lv 195) als Tabelle wie F7; nochmal oder Esc schließt
 ErwHoelle(*) {
     global erwHl
     if IsObject(erwHl) && DllCall("IsWindowVisible", "Ptr", erwHl.Hwnd) {
@@ -7644,50 +7724,282 @@ ErwHoelle(*) {
         SetInfo("Die Min/Max-Liste gibt es erst nach dem Lauf – sie könnte sonst mitgelesen werden.")
         return
     }
-    hlFile := A_ScriptDir "\Min_Max_Liste_Hoellenwaffen.txt"
-    if !FileExist(hlFile) {
-        SetInfo("Liste fehlt: Min_Max_Liste_Hoellenwaffen.txt gehört in den Ordner von Vendetta.")
-        return
-    }
-    try hlText := FileRead(hlFile, "UTF-8")
-    catch {
-        SetInfo("Min_Max_Liste_Hoellenwaffen.txt lässt sich nicht lesen.")
-        return
-    }
-    first := !IsObject(erwHl)
-    if first
+    if !IsObject(erwHl)
         erwHl := ErwBuildHoelle("+Owner" g.Hwnd)
-    erwHlBox.Value := hlText
-    erwHl.Show(first ? "AutoSize" : "")
-    SendMessage(0xB1, 0, 0, erwHlBox)       ; nichts markiert, Anfang der Liste
-    SendMessage(0xB7, 0, 0, erwHlBox)
+    ErwShowBeside(erwHl, erwRg)
 }
 
 ErwBuildHoelle(opt) {
-    global erwHlBox
-    w := Gui(opt " +Resize -MinimizeBox -MaximizeBox", "Vendetta Min/Max – Höllen-Waffen")
-    w.BackColor := CBG
-    w.MarginX := 14, w.MarginY := 12
-    w.SetFont("s11 bold cFFFFFF", "Segoe UI")
-    w.Add("Text", Format("x14 y10 w1040 h24 Background{}", CBG), "MIN/MAX-WERTE – HÖLLEN-WAFFEN (LV 195)")
-    w.SetFont("s9 norm c" CMUTED, "Segoe UI")
-    w.Add("Text", Format("x14 y34 w1040 h20 Background{}", CBG), "Identifikation  ·  aus Min_Max_Liste_Hoellenwaffen.txt im Ordner von Vendetta  ·  "
-        . (erwHlKey != "" ? KeyLabel(erwHlKey) " oder " : "") "Esc schließt")
-    w.SetFont("s9 norm c" CTXT, "Consolas")
-    erwHlBox := w.Add("Edit", Format("x14 y58 w1040 h560 Multi ReadOnly -Wrap VScroll HScroll -E0x200 c{} Background{}", CTXT, CROW))
-    DarkCtl(erwHlBox, "DarkMode_Explorer")
-    DllCall("SendMessage", "ptr", erwHlBox.Hwnd, "uint", 0xC5, "ptr", 0x7FFFFFFE, "ptr", 0)      ; keine Längenbegrenzung
-    w.OnEvent("Size", ErwHoelleSize)
-    w.OnEvent("Escape", (*) => w.Hide())
-    w.OnEvent("Close", (*) => w.Hide())
-    DarkTitle(w.Hwnd)
+    t := HoelleTypes()[erwHlType]
+    w := ErwTableWin(opt, "Vendetta Min/Max – Höllen-Waffen", "MIN/MAX-WERTE – HÖLLEN-WAFFEN (LV 195)", t.list, HlFoot(t)
+        , "☰  Min/Max erstes Item" (erwRgKey != "" ? "  ·  " KeyLabel(erwRgKey) : ""), ErwRangesOpen
+        , HlPickText(t), HlPick, HlRowsMax())
+    ErwTableFill(w.lv, t.list, t.seen)
     return w
 }
 
-ErwHoelleSize(gw, mm, cw, ch) {
-    if (mm = -1)
+; Fußtext: Stand des Waffentyps (gesehen/vermutet) und kurze Erklärung
+HlFoot(t) {
+    return t.note "`nNur Identifikation. „eine davon“: höchstens eine Zeile im Tooltip.`n"
+        . "Zeilen mit + gehören zum Effekt darüber und kommen zusammen."
+}
+
+; Text im Menü und auf der Auswahl über der Tabelle
+HlLabel(t) => t.name "  –  " t.item "  (" (t.tips ? t.tips (t.tips = 1 ? " Tooltip" : " Tooltips") : "vermutet") ")"
+HlPickText(t) => "  Waffe:  " HlLabel(t) "   ▾"
+
+; Waffentyp wählen: Menü an der Maus wie bei der Instanzen-Auswahl
+HlPick() {
+    HlMenu().Show()
+}
+
+HlMenu() {
+    m := Menu()
+    for i, t in HoelleTypes() {
+        if t.sep
+            m.Add()
+        m.Add(HlLabel(t), HlChoose.Bind(i))
+        if (i = erwHlType)
+            m.Check(HlLabel(t))
+    }
+    return m
+}
+
+; anderen Waffentyp zeigen (gemerkt, bis Vendetta beendet wird)
+HlChoose(i, *) {
+    global erwHlType := i
+    if !IsObject(erwHl)
         return
-    erwHlBox.Move(, , Max(200, cw - 28), Max(120, ch - 72))
+    t := HoelleTypes()[i]
+    SetTxt(erwHl.pick, HlPickText(t))
+    SetTxt(erwHl.foot, HlFoot(t))
+    ErwTableFill(erwHl.lv, t.list, t.seen)
+}
+
+; Min/Max-Liste der Höllen-Waffen (Lv 195) je Waffentyp für das Fenster Shift+F7, Tabellen wie Erweckung.RangeList().
+; Erzeugt mit scratchpad\hoelle_typen.js + hoelle_tab2.js aus den Spieldateien. Die Gruppen je Typ folgen dem Aufbau
+; der Spieldateien (dort steht nicht, welches Item welche Gruppe nutzt). Geprüft an den Tooltips des Nutzers (07.12.2026):
+; seen = Nummern der Zeilen (ohne Überschriften) mit Wert aus einem Tooltip, in der Tabelle mit ✓.
+HoelleTypes() {
+    static hlAll := 0
+    if IsObject(hlAll)
+        return hlAll
+    l1 := [{title: "Grundwerte", rows: HlRows("M. Atk|M. Ang.|642.6|1460.8"
+            , "Critical Power|Krit. Trefferstärke|12.5|26")}
+        , {title: "Zusatz – eine Zeile davon", rows: HlRows("M. Atk (2. Zeile)|M. Ang. (2. Zeile)|73|150.8"
+            , "M. Ignore|M. Abw. ign.|356.4|514.8"
+            , "M. Acc|M. Genauigkeit|81|287.8"
+            , "Cast Spd|Zaubergeschw.|3.6|11.7")}
+        , {title: "Abwehr – eine davon", rows: HlRows("P. Def|P. Abwehr|387|836.6"
+            , "M. Def|M. Abwehr|462|1158.3"
+            , "Evasion|Reflex|68.4|112.3"
+            , "Magic Resist|M. Resistenz|68.4|112.3")}
+        , {title: "LP/MP/Krit. – eine davon", rows: HlRows("MAX HP|Max. LP|1215|1755"
+            , "MAX MP|Max. Mana|675|1053"
+            , "HP Regen|LP-Regeneration|162|262.1"
+            , "MP Regen|MP-Regeneration|135|227"
+            , "Critical Rate|Krit. Trefferrate|1.8|7")}
+        , {title: "Effekt – einer davon", rows: HlRows("Int.|Intelligenz|35|50.8"
+            , "  + MP Regen %|  + MP-Regeneration %|20|28"
+            , "Int.|Intelligenz|35|48"
+            , "  + Int. %|  + Intelligenz %|4|8")}]
+    l2 := [{title: "Grundwerte", rows: HlRows("M. Atk|M. Ang.|755|1717.3"
+            , "Critical Power|Krit. Trefferstärke|25|52")}
+        , {title: "Zusatz – eine Zeile davon", rows: HlRows("M. Atk (2. Zeile)|M. Ang. (2. Zeile)|146|301.6"
+            , "M. Ignore|M. Abw. ign.|396|572"
+            , "M. Acc|M. Genauigkeit|90|321.1"
+            , "Cast Spd|Zaubergeschw.|5|14.3")}
+        , {title: "Abwehr – eine davon", rows: HlRows("P. Def|P. Abwehr|258|371.8"
+            , "Evasion|Reflex|77|127.3")}
+        , {title: "M. Abwehr – eine davon", rows: HlRows("M. Def|M. Abwehr|308|514.8"
+            , "Magic Resist|M. Resistenz|77|126.1")}
+        , {title: "LP/MP/Krit. – eine davon", rows: HlRows("MAX HP|Max. LP|1350|1950"
+            , "MAX MP|Max. Mana|750|1170"
+            , "HP Regen|LP-Regeneration|180|292.5"
+            , "MP Regen|MP-Regeneration|150|253.5"
+            , "Critical Rate|Krit. Trefferrate|1|5.2")}
+        , {title: "Effekt – einer davon", rows: HlRows("Int.|Intelligenz|70|84"
+            , "  + MP Regen %|  + MP-Regeneration %|40|48")}]
+    l3 := [{title: "Grundwerte", rows: HlRows("P. Atk|P. Ang.|398.5|906.8"
+            , "Critical Power|Krit. Trefferstärke|12.5|26")}
+        , {title: "Zusatz – eine Zeile davon", rows: HlRows("P. Atk (2. Zeile)|P. Ang. (2. Zeile)|128|230.1"
+            , "P. Ignore|P. Abw. ign.|258|364"
+            , "Accuracy|Genauigkeit|45|159.9"
+            , "Atk Spd|Ang. Geschw.|2|6.5")}
+        , {title: "Abwehr – eine davon", rows: HlRows("P. Def|P. Abwehr|129|185.9"
+            , "Evasion|Reflex|38|62.4")}
+        , {title: "LP/MP/Krit. – eine davon", rows: HlRows("MAX HP|Max. LP|1215|1755"
+            , "MAX MP|Max. Mana|675|1053"
+            , "HP Regen|LP-Regeneration|162|262.1"
+            , "MP Regen|MP-Regeneration|135|227"
+            , "Critical Rate|Krit. Trefferrate|1.8|7")}
+        , {title: "Effekt – einer davon", rows: HlRows("Strength|Stärke|20|24"
+            , "  + Vitality|  + Vitalität|20|24"
+            , "  + HP Regen %|  + LP-Regeneration %|25|30"
+            , "Strength, Int.|Stärke, Intelligenz|15|18"
+            , "  + M. Atk %|  + M. Ang. %|2|4"
+            , "  + P. Atk %|  + P. Ang. %|1|3"
+            , "All Stats|alle Attribute|12|14.4"
+            , "Critical Rate|Krit. Trefferrate|5|6"
+            , "  + Strength|  + Stärke|25|30"
+            , "  + Atk Spd|  + Ang. Geschw.|3|3.6")}]
+    l4 := [{title: "Grundwerte", rows: HlRows("P. Atk|P. Ang.|797|1813.5"
+            , "Critical Power|Krit. Trefferstärke|25|52")}
+        , {title: "Zusatz – eine Zeile davon", rows: HlRows("P. Atk (2. Zeile)|P. Ang. (2. Zeile)|256|460.2"
+            , "P. Ignore|P. Abw. ign.|517|729.3"
+            , "Accuracy|Genauigkeit|90|321.1"
+            , "Atk Spd|Ang. Geschw.|5|14.3")}
+        , {title: "Abwehr – eine davon", rows: HlRows("P. Def|P. Abwehr|258|371.8"
+            , "Evasion|Reflex|77|127.3")}
+        , {title: "M. Abwehr – eine davon", rows: HlRows("M. Def|M. Abwehr|308|514.8"
+            , "Magic Resist|M. Resistenz|77|126.1")}
+        , {title: "LP/MP/Krit. – eine davon", rows: HlRows("MAX HP|Max. LP|1350|1950"
+            , "MAX MP|Max. Mana|750|1170"
+            , "HP Regen|LP-Regeneration|180|292.5"
+            , "MP Regen|MP-Regeneration|150|253.5"
+            , "Critical Rate|Krit. Trefferrate|1|5.2")}
+        , {title: "Effekt – einer davon", rows: HlRows("Strength|Stärke|40|48"
+            , "  + Vitality|  + Vitalität|40|48"
+            , "  + HP Regen %|  + LP-Regeneration %|50|60"
+            , "P. Atk %|P. Ang. %|4|6"
+            , "  + Strength|  + Stärke|100|120"
+            , "Critical Rate|Krit. Trefferrate|10|12"
+            , "  + Strength|  + Stärke|50|60"
+            , "  + Atk Spd|  + Ang. Geschw.|6|7.2"
+            , "All Stats|alle Attribute|20|24"
+            , "Dexterity %|Geschicklichkeit %|6|8"
+            , "Dexterity %|Geschicklichkeit %|4|6"
+            , "  + Agility %|  + Gewandtheit %|4|6"
+            , "  + Agility, Dex.|  + Gewandtheit, Geschickl.|50|60")}]
+    l5 := [{title: "Grundwerte", rows: HlRows("P. Atk|P. Ang.|338.5|770.3"
+            , "M. Atk|M. Ang.|226.5|514.8"
+            , "Critical Power|Krit. Trefferstärke|12.5|26")}
+        , {title: "Zusatz – eine Zeile davon", rows: HlRows("P. Atk (2. Zeile)|P. Ang. (2. Zeile)|128|230.1"
+            , "P. Ignore|P. Abw. ign.|258|364"
+            , "Accuracy|Genauigkeit|45|159.9"
+            , "Atk Spd|Ang. Geschw.|2|6.5")}
+        , {title: "Abwehr – eine davon", rows: HlRows("P. Def|P. Abwehr|129|185.9"
+            , "Evasion|Reflex|38|62.4")}
+        , {title: "LP/MP/Krit. – eine davon", rows: HlRows("MAX HP|Max. LP|1215|1755"
+            , "MAX MP|Max. Mana|675|1053"
+            , "HP Regen|LP-Regeneration|162|262.1"
+            , "MP Regen|MP-Regeneration|135|227"
+            , "Critical Rate|Krit. Trefferrate|1.8|7")}
+        , {title: "Effekt – einer davon", rows: HlRows("Strength|Stärke|20|24"
+            , "  + Vitality|  + Vitalität|20|24"
+            , "  + HP Regen %|  + LP-Regeneration %|25|30"
+            , "Strength, Int.|Stärke, Intelligenz|15|18"
+            , "  + M. Atk %|  + M. Ang. %|2|4"
+            , "  + P. Atk %|  + P. Ang. %|1|3"
+            , "All Stats|alle Attribute|12|14.4"
+            , "Critical Rate|Krit. Trefferrate|5|6"
+            , "  + Strength|  + Stärke|25|30"
+            , "  + Atk Spd|  + Ang. Geschw.|3|3.6")}]
+    l6 := [{title: "Grundwerte", rows: HlRows("P. Atk|P. Ang.|677|1540.5"
+            , "M. Atk|M. Ang.|453|1029.6"
+            , "Critical Power|Krit. Trefferstärke|25|52")}
+        , {title: "Zusatz – eine Zeile davon", rows: HlRows("P. Atk (2. Zeile)|P. Ang. (2. Zeile)|256|460.2"
+            , "P. Ignore|P. Abw. ign.|517|729.3"
+            , "Accuracy|Genauigkeit|90|321.1"
+            , "Atk Spd|Ang. Geschw.|5|14.3")}
+        , {title: "Abwehr – eine davon", rows: HlRows("P. Def|P. Abwehr|258|371.8"
+            , "Evasion|Reflex|77|127.3")}
+        , {title: "LP/MP/Krit. – eine davon", rows: HlRows("MAX HP|Max. LP|1350|1950"
+            , "MAX MP|Max. Mana|750|1170"
+            , "HP Regen|LP-Regeneration|180|292.5"
+            , "MP Regen|MP-Regeneration|150|253.5"
+            , "Critical Rate|Krit. Trefferrate|1|5.2")}
+        , {title: "Effekt – einer davon", rows: HlRows("Strength|Stärke|40|48"
+            , "  + Vitality|  + Vitalität|40|48"
+            , "  + HP Regen %|  + LP-Regeneration %|50|60"
+            , "P. Atk %|P. Ang. %|4|6"
+            , "  + Strength|  + Stärke|100|120"
+            , "Critical Rate|Krit. Trefferrate|10|12"
+            , "  + Strength|  + Stärke|50|60"
+            , "  + Atk Spd|  + Ang. Geschw.|6|7.2"
+            , "All Stats|alle Attribute|20|24"
+            , "Dexterity %|Geschicklichkeit %|6|8"
+            , "Dexterity %|Geschicklichkeit %|4|6"
+            , "  + Agility %|  + Gewandtheit %|4|6"
+            , "  + Agility, Dex.|  + Gewandtheit, Geschickl.|50|60")}]
+    l7 := [{title: "Grundwerte", rows: HlRows("M. Atk|M. Ang.|642.6|1460.8"
+            , "Critical Power|Krit. Trefferstärke|15|46.8")}
+        , {title: "Zusatz – eine Zeile davon", rows: HlRows("M. Atk (2. Zeile)|M. Ang. (2. Zeile)|73|150.8"
+            , "M. Ignore|M. Abw. ign.|356.4|514.8"
+            , "M. Acc|M. Genauigkeit|81|287.8"
+            , "Cast Spd|Zaubergeschw.|3.6|11.7")}
+        , {title: "Abwehr – eine davon", rows: HlRows("P. Def|P. Abwehr|387|836.6"
+            , "M. Def|M. Abwehr|462|1158.3"
+            , "Evasion|Reflex|68.4|112.3"
+            , "Magic Resist|M. Resistenz|68.4|112.3")}
+        , {title: "LP/MP/Krit. – eine davon", rows: HlRows("MAX HP|Max. LP|1350|1579.5"
+            , "MAX MP|Max. Mana|675|1053"
+            , "HP Regen|LP-Regeneration|201.6|210.6"
+            , "MP Regen|MP-Regeneration|135|227"
+            , "Critical Rate|Krit. Trefferrate|1.8|7")}
+        , {title: "Effekt – einer davon", rows: HlRows("Int.|Intelligenz|35|42"
+            , "  + MP Regen %|  + MP-Regeneration %|20|24"
+            , "Int.|Intelligenz|35|48"
+            , "  + Int. %|  + Intelligenz %|4|8"
+            , "Int.|Intelligenz|35|42"
+            , "  + Wisdom %|  + Willenskraft %|4|6"
+            , "Int.|Intelligenz|40|48"
+            , "  + Wisdom %|  + Willenskraft %|4|8"
+            , "  + M. Atk %|  + M. Ang. %|1|5")}]
+    l8 := [{title: "Grundwerte", rows: HlRows("P. Atk|P. Ang.|718.2|1633.3"
+            , "Critical Power|Krit. Trefferstärke|15|46.8")}
+        , {title: "Zusatz – eine Zeile davon", rows: HlRows("P. Ignore|P. Abw. ign.|464.4|655.2"
+            , "Accuracy|Genauigkeit|81|287.8"
+            , "Atk Spd|Ang. Geschw.|3.6|11.7")}
+        , {title: "Abwehr – eine davon", rows: HlRows("P. Def|P. Abwehr|387|836.6"
+            , "M. Def|M. Abwehr|462|1158.3"
+            , "Evasion|Reflex|68.4|112.3"
+            , "Magic Resist|M. Resistenz|68.4|112.3")}
+        , {title: "LP/MP/Krit. – eine davon", rows: HlRows("MAX HP|Max. LP|1350|1579.5"
+            , "MAX MP|Max. Mana|675|1053"
+            , "HP Regen|LP-Regeneration|201.6|210.6"
+            , "MP Regen|MP-Regeneration|135|227"
+            , "Critical Rate|Krit. Trefferrate|1.8|7")}
+        , {title: "Block – eine davon", rows: HlRows("Perf. Block|Perf. Blockrate|1.8|7"
+            , "Block Def|Block P. Abwehr|928.8|1338.5")}
+        , {title: "Effekt – einer davon", rows: HlRows("Strength|Stärke|20|24"
+            , "  + Vitality|  + Vitalität|20|24"
+            , "  + HP Regen %|  + LP-Regeneration %|25|30"
+            , "Strength, Int.|Stärke, Intelligenz|15|18"
+            , "  + M. Atk %|  + M. Ang. %|2|4"
+            , "  + P. Atk %|  + P. Ang. %|1|3"
+            , "All Stats|alle Attribute|12|14.4"
+            , "Critical Rate|Krit. Trefferrate|5|6"
+            , "  + Strength|  + Stärke|25|30"
+            , "  + Atk Spd|  + Ang. Geschw.|3|3.6")}]
+    hlAll := [{name: "1H Stab", item: "Mark's Stick", tips: 6, sep: false, seen: ",1,2,4,5,6,7,10,11,12,16,18,", note: "✓ = an deinen 6 Tooltips (Mark's Stick) gesehen.", list: l1}
+        , {name: "2H Stab", item: "Branium's Staff", tips: 0, sep: false, seen: ",,", note: "Vermutet aus dem Aufbau der Spieldateien – noch kein Tooltip.", list: l2}
+        , {name: "1H Schwert", item: "Gladius", tips: 1, sep: true, seen: ",1,2,5,17,", note: "✓ = an deinem Tooltip (Gladius) gesehen, Rest vermutet.", list: l3}
+        , {name: "2H Schwert", item: "Bellatrix's Sword", tips: 0, sep: false, seen: ",,", note: "Vermutet aus dem Aufbau der Spieldateien – noch kein Tooltip.", list: l4}
+        , {name: "Dolch", item: "Poison Dagger", tips: 1, sep: false, seen: ",1,2,3,7,18,", note: "✓ = an deinem Tooltip (Poison Dagger) gesehen, Rest vermutet.", list: l5}
+        , {name: "1H Axt", item: "Demonic Axe", tips: 0, sep: false, seen: ",,", note: "Vermutet aus dem Aufbau der Spieldateien – noch kein Tooltip.", list: l5}
+        , {name: "2H Axt", item: "Rhegium's Outlaw", tips: 0, sep: false, seen: ",,", note: "Vermutet aus dem Aufbau der Spieldateien – noch kein Tooltip.", list: l6}
+        , {name: "1H Kolben", item: "Strooder's Blessing", tips: 0, sep: false, seen: ",,", note: "Vermutet aus dem Aufbau der Spieldateien – noch kein Tooltip.", list: l5}
+        , {name: "2H Kolben", item: "Hermes's Hammer", tips: 0, sep: false, seen: ",,", note: "Vermutet aus dem Aufbau der Spieldateien – noch kein Tooltip.", list: l6}
+        , {name: "Speer", item: "Behemoth's Spear", tips: 0, sep: false, seen: ",,", note: "Vermutet aus dem Aufbau der Spieldateien – noch kein Tooltip.", list: l4}
+        , {name: "Bogen", item: "Lartis's Bow", tips: 1, sep: true, seen: ",1,2,5,8,19,", note: "✓ = an deinem Tooltip (Lartis's Bow) gesehen, Rest vermutet.", list: l4}
+        , {name: "Armbrust", item: "Lycan's Crossbow", tips: 0, sep: false, seen: ",,", note: "Vermutet wie 1H Schwert (hat aber 4 Sockel) – kein Tooltip.", list: l3}
+        , {name: "Schild (Spiegel)", item: "Mirror of Janua", tips: 2, sep: true, seen: ",1,2,5,10,11,12,18,22,", note: "✓ = an deinen 2 Tooltips (Mirror of Janua) gesehen.", list: l7}
+        , {name: "Schild", item: "Shield of Janua", tips: 0, sep: false, seen: ",,", note: "Vermutet (Gegenstück zum Spiegel) – noch kein Tooltip.", list: l8}]
+    return hlAll
+}
+
+; so viele Zeilen hat die längste Tabelle (Höhe der Liste bleibt beim Umschalten gleich)
+HlRowsMax() => 34
+
+; "Stat|Deutsch|Min|Max" -> {en, de, min, max}
+HlRows(rows*) {
+    res := []
+    for r in rows {
+        p := StrSplit(r, "|")
+        res.Push({en: p[1], de: p[2], min: Number(p[3]), max: Number(p[4])})
+    }
+    return res
 }
 
 ; Skill als Ziel (Klasse nur zur Anzeige)

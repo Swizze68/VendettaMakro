@@ -1,3 +1,10 @@
+## Neu in 2.5.5
+
+- Rappelz Erweckung: Die Min/Max-Liste der Höllen-Waffen (**Shift+F7**) ist jetzt eine Tabelle wie das F7-Fenster, und zwar **je Waffentyp**. Oben wählst du den Typ: 1H oder 2H Stab, 1H oder 2H Schwert, Dolch, Axt, Kolben, Speer, Bogen, Armbrust, Schild oder Spiegel. Darunter stehen nur die Werte dieses Typs.
+- Die Abschnitte zeigen, was zusammen gewürfelt wird: Von jeder Überschrift mit „eine davon“ steht höchstens eine Zeile im Tooltip. Ein Effekt kommt immer als Ganzes, die Zeilen mit „+“ gehören zur Zeile darüber.
+- Werte mit ✓ sind an echten Tooltips geprüft (Mark's Stick, Mirror of Janua, Poison Dagger, Gladius, Lartis's Bow). Typen ohne Tooltip sind als „vermutet“ markiert.
+- Die Tabelle ist in Vendetta eingebaut, eine eigene Datei braucht es nicht mehr. Ist eine der beiden Min/Max-Listen schon offen, erscheint die andere daneben statt darüber. Unten in jeder Liste führt ein Knopf zur anderen.
+
 ## Neu in 2.5.3
 
 - Rappelz Erweckung, Skill als Ziel: Der Bot meldete manchmal einen Treffer, obwohl ein ganz anderer Skill im Tooltip stand – z. B. „TREFFER: Grim Attrition“ bei „Oracle: +1 Premonition“. Er hat nur mit den Skills der Klassen deines Ziels verglichen. Jetzt prüft er jeden möglichen Treffer gegen die Skills aller Klassen und rollt weiter, wenn ein anderer Skill klar besser passt.
