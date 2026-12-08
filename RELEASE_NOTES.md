@@ -1,3 +1,7 @@
+## Neu in 2.5.6
+
+- Rappelz Erweckung, Min/Max-Liste der Höllen-Waffen (**Shift+F7**): Die Armbrust (Lycan's Crossbow) stand mit den Werten des 1H Schwerts in der Tabelle. Sie hat dieselben Werte wie der Bogen und zeigt jetzt auch diese, z. B. P. Atk 797 – 1813,5 statt 398,5 – 906,8, dazu die Abschnitte Reflex und M. Abwehr.
+
 ## Neu in 2.5.5
 
 - Rappelz Erweckung: Die Min/Max-Liste der Höllen-Waffen (**Shift+F7**) ist jetzt eine Tabelle wie das F7-Fenster, und zwar **je Waffentyp**. Oben wählst du den Typ: 1H oder 2H Stab, 1H oder 2H Schwert, Dolch, Axt, Kolben, Speer, Bogen, Armbrust, Schild oder Spiegel. Darunter stehen nur die Werte dieses Typs.

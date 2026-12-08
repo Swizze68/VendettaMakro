@@ -20,11 +20,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 2.5.5
+;@Ahk2Exe-SetVersion 2.5.6
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "2.5.5"
+APPVERSION := "2.5.6"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -7983,7 +7983,7 @@ HoelleTypes() {
         , {name: "2H Kolben", item: "Hermes's Hammer", tips: 0, sep: false, seen: ",,", note: "Vermutet aus dem Aufbau der Spieldateien – noch kein Tooltip.", list: l6}
         , {name: "Speer", item: "Behemoth's Spear", tips: 0, sep: false, seen: ",,", note: "Vermutet aus dem Aufbau der Spieldateien – noch kein Tooltip.", list: l4}
         , {name: "Bogen", item: "Lartis's Bow", tips: 1, sep: true, seen: ",1,2,5,8,19,", note: "✓ = an deinem Tooltip (Lartis's Bow) gesehen, Rest vermutet.", list: l4}
-        , {name: "Armbrust", item: "Lycan's Crossbow", tips: 0, sep: false, seen: ",,", note: "Vermutet wie 1H Schwert (hat aber 4 Sockel) – kein Tooltip.", list: l3}
+        , {name: "Armbrust", item: "Lycan's Crossbow", tips: 0, sep: false, seen: ",,", note: "Gleiche Werte wie Bogen (deine Angabe) – kein eigener Tooltip.", list: l4}
         , {name: "Schild (Spiegel)", item: "Mirror of Janua", tips: 2, sep: true, seen: ",1,2,5,10,11,12,18,22,", note: "✓ = an deinen 2 Tooltips (Mirror of Janua) gesehen.", list: l7}
         , {name: "Schild", item: "Shield of Janua", tips: 0, sep: false, seen: ",,", note: "Vermutet (Gegenstück zum Spiegel) – noch kein Tooltip.", list: l8}]
     return hlAll
