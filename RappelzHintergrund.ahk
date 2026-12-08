@@ -582,15 +582,7 @@ class ErwBg {
         this.Pics++
         try {
             DirCreate(this.E.LogDir)
-            si := Buffer(24, 0), NumPut("uint", 1, si)
-            DllCall("LoadLibrary", "str", "gdiplus", "ptr")
-            DllCall("gdiplus\GdiplusStartup", "ptr*", &tok := 0, "ptr", si, "ptr", 0)
-            DllCall("gdiplus\GdipCreateBitmapFromHBITMAP", "ptr", g.bm, "ptr", 0, "ptr*", &pb := 0)
-            id := Buffer(16)
-            DllCall("ole32\CLSIDFromString", "str", "{557CF406-1A04-11D3-9A73-0000F81EF32E}", "ptr", id)
-            DllCall("gdiplus\GdipSaveImageToFile", "ptr", pb, "str", this.E.LogDir "\hintergrund_" this.Stamp "_" Format("{:02}", this.Pics) "_" name ".png", "ptr", id, "ptr", 0)
-            DllCall("gdiplus\GdipDisposeImage", "ptr", pb)
-            DllCall("gdiplus\GdiplusShutdown", "ptr", tok)
+            this.E.SavePng(g.bm, this.E.LogDir "\hintergrund_" this.Stamp "_" Format("{:02}", this.Pics) "_" name ".png")
         }
     }
 

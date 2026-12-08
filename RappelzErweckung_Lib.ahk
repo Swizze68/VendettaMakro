@@ -533,11 +533,6 @@ AutoHoehe=800
         return list
     }
 
-    ; "Krit. Trefferstärke  ·  Critical Power"
-    static StatLabel(s) {
-        return s.de "  ·  " s.en
-    }
-
     ; Zeile für den Zielwerte-Editor, immer in beiden Sprachen
     static StatTarget(s, op, val) {
         return (s.en = "Slots" ? "Slots" : s.en "|" s.de) " " op " " val
@@ -1734,16 +1729,8 @@ AutoHoehe=800
     static OcrBright(r, scale, mode := 7) {
         if IsObject(this.Dev)
             return this.Dev.OcrBright(r, scale, mode)
-        x := r[1], y := r[2], w := r[3], h := r[4]
-        sdc := DllCall("GetDC", "ptr", 0, "ptr")
-        mdc := DllCall("CreateCompatibleDC", "ptr", sdc, "ptr")
-        hbm := DllCall("CreateCompatibleBitmap", "ptr", sdc, "int", w, "int", h, "ptr")
-        old := DllCall("SelectObject", "ptr", mdc, "ptr", hbm, "ptr")
-        DllCall("BitBlt", "ptr", mdc, "int", 0, "int", 0, "int", w, "int", h, "ptr", sdc, "int", x, "int", y, "uint", 0x40CC0020)
-        DllCall("SelectObject", "ptr", mdc, "ptr", old)
-        DllCall("DeleteDC", "ptr", mdc)
-        DllCall("ReleaseDC", "ptr", 0, "ptr", sdc)
-        try return this.OcrBrightBitmap(hbm, w, h, scale, x, y, mode)
+        hbm := this.ScreenBitmap(r)
+        try return this.OcrBrightBitmap(hbm, r[3], r[4], scale, r[1], r[2], mode)
         finally DllCall("DeleteObject", "ptr", hbm)
     }
 

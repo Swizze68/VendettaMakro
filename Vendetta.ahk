@@ -20,11 +20,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 2.5.8
+;@Ahk2Exe-SetVersion 2.5.9
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "2.5.8"
+APPVERSION := "2.5.9"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -798,7 +798,7 @@ lbTitle.SetFont("s15 bold")
 btnUpdate := Btn(0, 510, 54, 272, 30, "", DoUpdate, CSEL, "FFFFFF")
 btnUpdate.SetFont("s9 bold")
 btnUpdate.Visible := false
-sepTop := g.Add("Text", Format("x0 y87 w1160 h1 Background{}", CPANEL2))
+g.Add("Text", Format("x0 y87 w1160 h1 Background{}", CPANEL2))
 lbEditing := Btn(0, 796, 54, 166, 30, "", InstMenu, CFIELD, CTXT)
 lbEditing.Opt("+Left")
 btnBg := Btn(0, 966, 54, 108, 30, "☐ Hintergrund", BgToggle, CPANEL2)
@@ -1208,7 +1208,7 @@ ovErwG := Lbl(9, 112, 178, 858, "", CMUTED, 22, CPANEL)
 ovErwS := Lbl(9, 112, 200, 858, "", CMUTED, 22, CPANEL)
 btnOvErw := Btn(9, 988, 116, 144, 44, "▶  Starten", OvErwGo, CACC, "04262C")
 btnOvErw.SetFont("s11 bold")
-btnOvErwO := Btn(9, 988, 170, 144, 32, "Öffnen  ▸", (*) => ShowPage(10))
+Btn(9, 988, 170, 144, 32, "Öffnen  ▸", (*) => ShowPage(10))
 
 ; --- Instanzen und Clicker
 Lbl(9, 14, 242, 240, "INSTANZEN UND CLICKER", CMUTED, 20).SetFont("s9 bold")
@@ -1237,7 +1237,7 @@ OvCard(12, 440, 1136, 232)
 ovKeyT := Lbl(9, 28, 448, 300, "Tasten", "FFFFFF", 26, CPANEL)
 ovKeyT.SetFont("s10 bold")
 btnOvSeq := Btn(9, 340, 448, 230, 26, "☐ der Reihe nach (1→…→12)", SeqToggle)
-btnOvAll := Btn(9, 988, 448, 144, 26, "Alle Tasten  ▸", (*) => ShowPage(5))
+Btn(9, 988, 448, 144, 26, "Alle Tasten  ▸", (*) => ShowPage(5))
 g.SetFont("s9 c" CTXT)
 for hd in [[60, "Taste", 300], [424, "Pause danach", 240], [776, "Halten (ms)", 240]]
     Lbl(9, hd[1], 478, hd[3], hd[2], CMUTED, 18, CPANEL)

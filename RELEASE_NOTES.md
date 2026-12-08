@@ -1,3 +1,7 @@
+## Neu in 2.5.9
+
+- Code aufgeräumt: eine unbenutzte Funktion entfernt, doppelten Code für Bildschirmausschnitte und PNG-Bilder zusammengelegt, überflüssige Variablen entfernt. An der Bedienung ändert sich nichts.
+
 ## Neu in 2.5.8
 
 - Neuer Schalter **Debug-Modus** (Einstellungen, neben „Fehlerprotokoll öffnen“): Die Rappelz Erweckung speichert dann bei jedem Wurf das gelesene Bild im Ordner `Erweckung_Logs\Debug` und schreibt eine Zeile in `debug.txt` (Uhrzeit, Wurf, Ergebnis, gelesener Bereich, Mausposition, Zeit bis zum Tooltip). Auch „Test (Stats lesen)“ speichert ein Bild.
