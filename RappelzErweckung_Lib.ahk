@@ -57,6 +57,7 @@ class Erweckung {
     static HoverOff  := 0        ; zuletzt erfolgreiche Anfahrt aufs Item
     static LastRect  := ""
     static LastAnchor := ""
+    static AreaBox   := false    ; Vendetta: der Lesebereich (Kasten) legt den Stat-Bereich fest -> beim Kalibrieren keine Ecken
 
     ; ------------------------------------------------------------------ Setup
     static OnLog := ""                  ; Zeile fürs Log-Feld
@@ -399,7 +400,7 @@ AutoHoehe=800
                 if !dup
                     list.Push(n)
             }
-        if !this.AutoArea()
+        if (!this.AutoArea() && !this.AreaBox)
             list.Push("__oben_links", "__unten_rechts")
         this.CalList := list
         this.CalNote := note
@@ -1912,7 +1913,7 @@ AutoHoehe=800
             if (!IsObject(this.LastAnchor) || anchor.y < this.LastAnchor.y)
                 this.LastAnchor := anchor
             out .= "§" sect "`n"
-            rows := []
+            rows := [], tail := false
             ; Überschrift komplett gelesen -> Spalte beginnt genau dort; sonst großzügig
             tol := RegExMatch(anchor.t, "i)^\W?(Ef|Awak|Erwa)") ? 20 : 120
             for l in all {
@@ -1925,6 +1926,16 @@ AutoHoehe=800
                         break      ; nächste Überschrift in derselben Spalte -> Abschnitt zu Ende
                     continue       ; Überschrift im Tooltip daneben
                 }
+                ; darunter stehen "[ Next Level Effect]" (oft ohne "[" gelesen), die Seelenkraft und die Seelensteine
+                ; ("Strength +70 / Strength +2%"): ab da zählen nur noch leere Slots, die stehen ganz unten
+                if (tail || (l.x <= anchor.x + 40 && this.IsTail(l.t))) {
+                    tail := true
+                    if this.IsEmptySlot(l.t)
+                        rows.Push(l)
+                    continue
+                }
+                if this.NoBonus(l.t)
+                    continue
                 rows.Push(l)
             }
             rows := this.OwnColumn(rows, anchor)
@@ -2326,6 +2337,18 @@ AutoHoehe=800
             if this.IsSect(t, sct)
                 return true
         return false
+    }
+
+    ; Unterer Teil des Tooltips: "[ Next Level Effect]" ("Next Level Effect]", "I [ Next Level EffectJ"),
+    ; "Current Soul Power: 36%" ("Current Soul 3696"), deutsch "[Nächster Level Effekt]", "Aktuelle Seelenkraft"
+    static IsTail(t) {
+        return RegExMatch(t, "i)Level\W{0,3}Eff|Next\W{0,3}Lev|Current\W{0,3}Soul|Soul\W{0,3}Pow|Seelenkraft|N.chste[rn]?\W{0,3}(Level|Stufe)")
+    }
+
+    ; Zeilen, die nie Erweckung oder Identifikation sind: Grundwert mit Verbesserung ("P. Atk. 14203 (+10577)")
+    ; und Seelensteine mit zwei Werten ("Critical Power +17.7 / Critical Rate +5.5")
+    static NoBonus(t) {
+        return RegExMatch(t, "\(\s*\+\s*\d[\d.,]*\s*\)\s*$") || RegExMatch(t, "\+.*/.*\+")
     }
 
     ; Text ohne Leerzeichen/Zeilenumbrüche – zum Vergleichen, ob sich etwas geändert hat

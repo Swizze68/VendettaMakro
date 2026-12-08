@@ -295,7 +295,23 @@ class ErwBg {
         return [x1, y1, Max(40, x2 - x1), Max(40, y2 - y1)]
     }
 
+    ; Lesebereich (Kasten in Vendetta, [Bereich] Modus=manuell): Bildschirm -> Fensterinhalt, auf das Fenster begrenzt
+    static BoxArea(h) {
+        r := StrSplit(this.E.Ini("Bereich", "Stats"), ",")
+        if (r.Length < 4)
+            throw Error("Stat-Bereich fehlt – bitte kalibrieren.")
+        c := this.Client(h, [Integer(r[1]), Integer(r[2])])
+        WinGetClientPos(, , &w, &ht, "ahk_id " h)
+        x1 := Max(0, c[1]), y1 := Max(0, c[2])
+        x2 := Min(w, c[1] + Integer(r[3])), y2 := Min(ht, c[2] + Integer(r[4]))
+        if (x2 - x1 < 40 || y2 - y1 < 40)
+            throw Error("Der Lesebereich liegt nicht über dem Spielfenster.")
+        return [x1, y1, x2 - x1, y2 - y1]
+    }
+
     static ItemArea(h, item) {
+        if !this.E.AutoArea()
+            return this.BoxArea(h)
         return this.Area(h, item, Integer(this.E.Ini("Bereich", "AutoBreite", "1000")), Integer(this.E.Ini("Bereich", "AutoHoehe", "800")))
     }
 
@@ -932,6 +948,8 @@ class ErwHg {
 
     ; ------------------------------------------------------------------ Lesen
     static CaptureRect() {
+        if !this.E.AutoArea()
+            return ErwBg.BoxArea(this.H)       ; Lesebereich (Kasten) statt Ausschnitt um die Maus
         bw := Integer(this.E.Ini("Bereich", "AutoBreite", "1000")), bh := Integer(this.E.Ini("Bereich", "AutoHoehe", "800"))
         x1 := Max(0, this.VX - bw // 2), y1 := Max(0, this.VY - bh // 2)
         x2 := Min(this.CW, this.VX + bw // 2), y2 := Min(this.CH, this.VY + bh // 2)

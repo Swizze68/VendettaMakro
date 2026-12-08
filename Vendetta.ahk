@@ -20,11 +20,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 2.5.6
+;@Ahk2Exe-SetVersion 2.5.7
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "2.5.6"
+APPVERSION := "2.5.7"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -1333,8 +1333,10 @@ btnErwCh.Opt("+Left")
 btnErwCh.SetFont("s9")
 Link(btnErwCh, Btn(10, 1114, 408, 18, 26, "▸", ErwChances, CFIELD, CMUTED))
 erwChScan := true, erwChMid := 0, erwChRes := "", erwChWin := "", erwRunNo := 0, erwChCol := Map(), footKey := "F10"
-Btn(10, 604, 440, 260, 34, "⌖  Kalibrieren", ErwAction.Bind("cal"))
-Btn(10, 872, 440, 260, 34, "✓  Punkt übernehmen", (*) => Erweckung.CalTake())
+Btn(10, 604, 440, 170, 34, "⌖  Kalibrieren", ErwAction.Bind("cal"))
+Btn(10, 783, 440, 170, 34, "✓  Punkt übernehmen", (*) => Erweckung.CalTake())
+Toggle(10, "erwbox", "Lesebereich", 962, 440, 170, 34)
+tg["erwbox"].OnEvent("Click", (*) => ErwBox.Switch(sel["erwbox"]))
 Btn(10, 604, 482, 170, 34, "🔍  Test (Stats lesen)", ErwAction.Bind("test"))
 Btn(10, 783, 482, 170, 34, "◐  Hintergrund-Test", ErwBgTest)
 Btn(10, 962, 482, 170, 34, "📂  Log-Ordner", (*) => Erweckung.OpenLogs())
@@ -2500,6 +2502,8 @@ DllCall("LoadLibrary", "Str", "gdiplus", "Ptr")   ; GDI+ dauerhaft geladen lasse
 MINIH := 128
 mini.OnEvent("ContextMenu", MiniMenu)
 OnMessage(0x201, MiniDown)
+OnMessage(0x201, ErwBox.Down.Bind(ErwBox))     ; Lesebereich: ziehen / ✕
+OnMessage(0x20, ErwBox.Cursor.Bind(ErwBox))    ; Lesebereich: Mauszeiger an Rand und Ecken
 OnMessage(0x200, UiHover)
 UiTips()
 
@@ -2951,6 +2955,7 @@ NotAus(*) {
 ; ============================================================================
 UpdateInfo() {
     global bannerSt, miniSt
+    ErwBox.Pass(Erweckung.Running)      ; Lesebereich lässt während eines Laufs Klicks durch
     anyRun := AnyRunning()
     st := recording ? 1 : anyRun ? 2 : 0
     if st != bannerSt {
@@ -7168,6 +7173,7 @@ ErwInit() {
     Erweckung.OnFail := ErrLog
     Erweckung.OnBefore := ErwFlush
     Erweckung.OnStart := ErwOnStart          ; jeder echte Start (Knopf und F10-Taste der Lib)
+    Erweckung.AreaBox := true                ; Stat-Bereich kommt vom Lesebereich (Kasten), Kalibrieren fragt keine Ecken
     ; frühere Version wertete beide Abschnitte zusammen aus -> auf Identifikation festlegen
     if Erweckung.Sects().Length != 1
         Erweckung.SetArt("Identification")
@@ -7249,6 +7255,7 @@ ErwLoadUI(*) {
     edErwWait.Value := Erweckung.Ini("Allgemein", "WartenVorLesen", "600")
     SetToggle("erwinf", Erweckung.Unlimited())
     SetToggle("erwbg", ErwHg.On())
+    ErwBox.Sync()
     ErwShowInf()
     SetTimer(ErwAutoSave, 0)
     erwSaved := ErwSnap()
@@ -7686,6 +7693,182 @@ ErwMonOf(x, y) {
             return A_Index
     }
     return 0
+}
+
+; ---------------------------------------------------------------- Lesebereich (seit v2.5.7)
+; Kasten auf dem Bildschirm, gelesen wird nur seine Innenfläche ([Bereich] Modus=manuell, Stats = x,y,w,h in
+; Bildschirmpunkten; Lib und Hintergrund lesen das von dort). Die Innenfläche ist aus dem Fenster ausgeschnitten
+; (SetWindowRgn): dort gehen Klicks und Texterkennung ins Spiel. Leiste oben = verschieben, ✕ = aus,
+; Rand und Ecken = Größe. Nimmt nie den Fokus (WS_EX_NOACTIVATE). Während eines Laufs gehen auch Klicks auf den
+; Rand durch (Pass, WS_EX_TRANSPARENT am WS_EX_LAYERED-Fenster). Tests überschreiben OnScreen.
+class ErwBox {
+    static G := ""
+    static R := ""
+    static Drag := ""
+    static Fn := ""
+    static Busy := false
+    static B := 5
+    static T := 24
+    static MinW := 80
+    static MinH := 60
+
+    ; Schalter und Kasten wie in der .ini (Start, ↺ Neu laden)
+    static Sync() {
+        on := !Erweckung.AutoArea()
+        SetToggle("erwbox", on)
+        if on
+            this.Show()
+        else
+            this.Hide()
+    }
+
+    static Switch(on) {
+        SetToggle("erwbox", on)
+        IniWrite(on ? "manuell" : "auto", Erweckung.IniPath, "Bereich", "Modus")
+        if on {
+            this.Show(), this.Save()
+            SetInfo("Lesebereich an: gelesen wird nur im Kasten  ·  oben ziehen = verschieben, Rand/Ecke = Größe, ✕ = aus")
+        } else {
+            this.Hide()
+            SetInfo("Lesebereich aus: der Tooltip wird wieder rund um die Maus gesucht")
+        }
+    }
+
+    static Hide() {
+        if IsObject(this.G)
+            this.G.Hide()
+    }
+
+    ; gemerkte Innenfläche; liegt die Leiste auf keinem Bildschirm (mehr), ein Vorschlag mitten auf dem Hauptbildschirm
+    static Rect() {
+        p := StrSplit(Erweckung.Ini("Bereich", "Stats"), ",")
+        r := []
+        for v in p
+            if (A_Index <= 4 && IsNumber(Trim(v)))
+                r.Push(Integer(Trim(v)))
+        if (r.Length = 4 && r[3] >= this.MinW && r[4] >= this.MinH && this.OnScreen(r))
+            return r
+        MonitorGetWorkArea(MonitorGetPrimary(), &l, &t, &rr, &bb)
+        return [(l + rr) // 2 - 210, (t + bb) // 2 - 260, 420, 520]
+    }
+
+    static OnScreen(r) => ErwMonOf(r[1] + r[3] // 2, r[2] - this.T // 2) > 0
+
+    static Show(r := "") {
+        if !IsObject(this.G) {
+            w := Gui("+AlwaysOnTop -Caption +ToolWindow -DPIScale +E0x08080000", "Vendetta Lesebereich")
+            w.BackColor := CACC
+            w.MarginX := 0, w.MarginY := 0
+            w.SetFont("s9 bold c" CBG, "Segoe UI")
+            w.lb := w.Add("Text", "x8 y4 w200 h18 BackgroundTrans", "LESEBEREICH")
+            w.cx := w.Add("Text", "x0 y3 w22 h18 Center BackgroundTrans", "✕")
+            DllCall("SetLayeredWindowAttributes", "ptr", w.Hwnd, "uint", 0, "uchar", 255, "uint", 2)
+            this.G := w, this.Busy := false
+        }
+        this.Place(IsObject(r) ? r : this.Rect())
+        r := this.R
+        this.G.Show(Format("NA x{} y{} w{} h{}", r[1] - this.B, r[2] - this.T, r[3] + 2 * this.B, r[4] + this.T + this.B))
+    }
+
+    ; Fenster um die Innenfläche r = [x, y, w, h] legen und die Innenfläche ausschneiden
+    static Place(r) {
+        b := this.B, t := this.T, ow := r[3] + 2 * b, oh := r[4] + t + b      ; Fenster außen
+        this.R := r
+        gw := this.G
+        DllCall("MoveWindow", "ptr", gw.Hwnd, "int", r[1] - b, "int", r[2] - t, "int", ow, "int", oh, "int", 1)
+        gw.lb.Move(8, 4, Max(10, ow - 40), 18)
+        gw.cx.Move(ow - 24, 3, 22, 18)
+        rg := DllCall("CreateRectRgn", "int", 0, "int", 0, "int", ow, "int", oh, "ptr")
+        inner := DllCall("CreateRectRgn", "int", b, "int", t, "int", b + r[3], "int", t + r[4], "ptr")
+        DllCall("CombineRgn", "ptr", rg, "ptr", rg, "ptr", inner, "int", 4)      ; RGN_DIFF
+        DllCall("DeleteObject", "ptr", inner)
+        DllCall("SetWindowRgn", "ptr", gw.Hwnd, "ptr", rg, "int", 1)             ; die Region gehört danach Windows
+    }
+
+    static Save() {
+        if IsObject(this.R)
+            IniWrite(this.R[1] "," this.R[2] "," this.R[3] "," this.R[4], Erweckung.IniPath, "Bereich", "Stats")
+    }
+
+    ; was liegt an der Stelle (x, y) im Fenster: move, close, l, r, b, lb, rb
+    static Zone(x, y) {
+        b := this.B, t := this.T, ow := this.R[3] + 2 * b, oh := this.R[4] + t + b, c := 16
+        if (y < t)
+            return x >= ow - 26 ? "close" : "move"
+        if (y >= oh - b - c)
+            return x < b + c ? "lb" : x >= ow - b - c ? "rb" : "b"
+        return x < ow // 2 ? "l" : "r"
+    }
+
+    ; neue Innenfläche nach dem Ziehen um (dx, dy)
+    static Calc(r, z, dx, dy) {
+        x := r[1], y := r[2], w := r[3], h := r[4]
+        if (z = "move")
+            x += dx, y += dy
+        if (z = "r" || z = "rb")
+            w := Max(this.MinW, w + dx)
+        if (z = "l" || z = "lb")
+            nw := Max(this.MinW, w - dx), x += w - nw, w := nw
+        if (z = "b" || z = "lb" || z = "rb")
+            h := Max(this.MinH, h + dy)
+        return [x, y, w, h]
+    }
+
+    ; Linksklick auf Leiste oder Rand: ✕ schaltet ab, sonst wird gezogen, bis die Taste los ist
+    static Down(wp, lp, msg, hwnd) {
+        if (!IsObject(this.G) || hwnd != this.G.Hwnd || this.Busy)
+            return
+        z := this.Zone(lp << 48 >> 48, lp << 32 >> 48)
+        if (z = "close") {
+            SetTimer(() => this.Switch(false), -1)
+            return 0
+        }
+        CoordMode("Mouse", "Screen")
+        MouseGetPos(&mx, &my)
+        this.Drag := {z: z, mx: mx, my: my, r: this.R.Clone()}
+        if !IsObject(this.Fn)
+            this.Fn := ObjBindMethod(this, "Track")
+        SetTimer(this.Fn, 10)
+        return 0
+    }
+
+    static Track() {
+        d := this.Drag
+        if (!IsObject(d) || !GetKeyState("LButton", "P")) {
+            SetTimer(this.Fn, 0)
+            if IsObject(d)
+                this.Drag := "", this.Save()
+            return
+        }
+        CoordMode("Mouse", "Screen")
+        MouseGetPos(&mx, &my)
+        r := this.Calc(d.r, d.z, mx - d.mx, my - d.my)
+        if (r[1] != this.R[1] || r[2] != this.R[2] || r[3] != this.R[3] || r[4] != this.R[4])
+            this.Place(r)
+    }
+
+    ; während eines Laufs: Klicks gehen durch den Kasten ins Spiel, Leiste zeigt "läuft"
+    static Pass(on) {
+        if (!IsObject(this.G) || on = this.Busy)
+            return
+        this.Busy := on
+        h := this.G.Hwnd
+        ex := DllCall("GetWindowLongPtr", "ptr", h, "int", -20, "ptr")
+        DllCall("SetWindowLongPtr", "ptr", h, "int", -20, "ptr", on ? ex | 0x20 : ex & ~0x20)
+        this.G.lb.Text := on ? "LESEBEREICH  ·  läuft" : "LESEBEREICH"
+    }
+
+    ; passender Mauszeiger über Leiste, Rand und Ecken
+    static Cursor(wp, lp, msg, hwnd) {
+        static ids := Map("move", 32646, "close", 32649, "l", 32644, "r", 32644, "b", 32645, "rb", 32642, "lb", 32643)
+        if (!IsObject(this.G) || wp != this.G.Hwnd || !IsObject(this.R))
+            return
+        CoordMode("Mouse", "Screen")
+        MouseGetPos(&mx, &my)
+        z := this.Zone(mx - (this.R[1] - this.B), my - (this.R[2] - this.T))
+        DllCall("SetCursor", "ptr", DllCall("LoadCursor", "ptr", 0, "ptr", ids[z], "ptr"))
+        return 1
+    }
 }
 
 ; Knöpfe in den Listen: das andere Fenster zeigen (ist es schon offen, nur nach vorne holen)
@@ -9529,6 +9712,7 @@ UiTips() {
     Tip(btnErwRg, "Nachschlagen: kleinster und größter Wert jedes Stats.")
     TipBy(10, "⌖  Kalibrieren", "Legt fest, wo der Enhance-Knopf und dein Item sind.`nNeu nötig, wenn das Spielfenster eine andere Größe hat.")
     TipBy(10, "✓  Punkt übernehmen", "Beim Kalibrieren: merkt sich die Stelle unter der Maus (auch F9).")
+    Tip(tg["erwbox"], "Zeigt einen Kasten: gelesen wird nur, was darin steht. Leg den ganzen Tooltip hinein.`nOben ziehen = verschieben, Rand/Ecke ziehen = Größe, ✕ = aus. Aus = Tooltip wird rund um die Maus gesucht.")
     TipBy(10, "🔍  Test", "Liest den Tooltip einmal, ohne zu klicken.")
     TipBy(10, "◐  Hintergrund-Test", "Prüft ohne Klick, ob das Rollen im Hintergrund auf deinem PC geht.")
     TipBy(10, "📋  Vorlage", "Setzt den üblichen Ablauf: Enhance klicken, warten, Item anfahren.")

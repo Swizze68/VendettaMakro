@@ -1,3 +1,10 @@
+## Neu in 2.5.7
+
+- Rappelz Erweckung, neuer Schalter **Lesebereich** (neben „Punkt übernehmen“): Er zeigt einen Kasten, den du dorthin ziehst, wo der Tooltip erscheint. Gelesen wird dann nur, was im Kasten steht. Leiste oben ziehen = verschieben, Rand oder Ecke ziehen = Größe ändern, ✕ oder nochmal den Schalter = aus. Lage und Größe bleiben gespeichert.
+- Der Kasten nimmt dem Spiel nie den Fokus. Innen ist er offen, Maus und Klicks gehen dort ins Spiel. Während die Erweckung rollt, lässt er auch an Rand und Leiste alle Klicks durch. Er gilt auch im Hintergrund-Modus. Solange er an ist, fragt „Kalibrieren“ keine Ecken mehr ab.
+- Ist der Lesebereich aus, bleibt alles wie bisher: Der Tooltip wird rund um die Maus gesucht.
+- Rappelz Erweckung, Waffen: Unter den Werten stehen „[ Next Level Effect]“, die Seelenkraft und die Seelensteine (z. B. „Strength +70 / Strength +2%“). Wurde die Überschrift ohne „[“ gelesen, zählten diese Zeilen mit. Das gab Stopps wie „WERT UNKLAR … Strength: unlesbar“ und hätte auch einen falschen Treffer melden können. Ab „Next Level Effect“ zählen jetzt nur noch die leeren Slots.
+
 ## Neu in 2.5.6
 
 - Rappelz Erweckung, Min/Max-Liste der Höllen-Waffen (**Shift+F7**): Die Armbrust (Lycan's Crossbow) stand mit den Werten des 1H Schwerts in der Tabelle. Sie hat dieselben Werte wie der Bogen und zeigt jetzt auch diese, z. B. P. Atk 797 – 1813,5 statt 398,5 – 906,8, dazu die Abschnitte Reflex und M. Abwehr.
