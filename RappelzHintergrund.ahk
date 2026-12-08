@@ -993,4 +993,11 @@ class ErwHg {
             return res
         } finally ErwBg.Free(g)
     }
+
+    ; Debug-Modus: Ausschnitt des Fensterinhalts als PNG speichern
+    static Shot(r, file) {
+        g := this.Grab(r)
+        try return this.E.SavePng(g.bm, file)
+        finally ErwBg.Free(g)
+    }
 }

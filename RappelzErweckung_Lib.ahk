@@ -1791,6 +1791,97 @@ AutoHoehe=800
 
     ; Tooltip lesen. v = Lesart: Dasselbe Bild mit derselben Einstellung scheitert immer
     ; gleich, deshalb nimmt jede Wiederholung eine andere Vergrößerung/Aufhellung.
+    ; ------------------------------------------------------------------ Debug-Modus ([Debug] Ein=1)
+    ; Je Wurf ein Bild des gelesenen Bereichs + eine Zeile in Debug\debug.txt (im Log-Ordner), höchstens 300 Bilder.
+    static DebugOn() => this.Ini("Debug", "Ein", "0") = "1"
+
+    static DebugShot(no, tag, info := "") {
+        if !this.DebugOn()
+            return
+        try {
+            dir := this.LogDir "\Debug"
+            DirCreate(dir)
+            r := (tag = "nicht_lesbar" || !IsObject(this.LastAnchor)) ? this.LastRect : this.TooltipRect()
+            if !IsObject(r)
+                return
+            name := FormatTime(, "yyyyMMdd_HHmmss") "_" Format("{:03}", A_MSec) "_w" Format("{:04}", no) "_" tag ".png"
+            ok := false
+            try {
+                if IsObject(this.Dev)
+                    ok := this.Dev.Shot(r, dir "\" name)
+                else {
+                    hbm := this.ScreenBitmap(r)
+                    try ok := this.SavePng(hbm, dir "\" name)
+                    finally DllCall("DeleteObject", "ptr", hbm)
+                }
+            }
+            if IsObject(this.Dev) {
+                mouse := "virtuell "
+                try mouse .= this.Dev.VX "," this.Dev.VY
+                where := "Hintergrund, im Fenster"
+            } else {
+                CoordMode("Mouse", "Screen")
+                MouseGetPos(&mx, &my)
+                mouse := mx "," my, where := this.AutoArea() ? "um die Maus" : "Lesebereich"
+            }
+            lf := dir "\debug.txt"
+            if (FileExist(lf) && FileGetSize(lf) > 2097152)
+                FileMove(lf, dir "\debug_alt.txt", 1)
+            FileAppend(FormatTime(, "dd.MM. HH:mm:ss") "." Format("{:03}", A_MSec) "  " (no ? "Wurf " no : "Test") "  " tag
+                . "  " (ok ? name : "(kein Bild)") "  Bereich " r[1] "," r[2] "," r[3] "," r[4] " (" where ")  Maus " mouse
+                . (no ? "  Tooltip nach " this.TipMs " ms, " this.HoverCnt "x gehovert" : "")
+                . (info != "" ? "  | " StrReplace(StrReplace(info, "`r"), "`n", " ") : "") "`n", lf, "UTF-8")
+            this.DebugPrune(dir)
+        } catch as err
+            this.Fail(err, "Debug-Bild")
+    }
+
+    ; nur die neuesten Bilder behalten (Namen beginnen mit Datum und Uhrzeit)
+    static DebugPrune(dir, keep := 300) {
+        static n := 0
+        if (Mod(++n, 10) != 1)
+            return
+        s := ""
+        loop files dir "\*.png"
+            s .= A_LoopFileName "`n"
+        files := StrSplit(Sort(RTrim(s, "`n")), "`n")
+        if (s = "" || files.Length <= keep)
+            return
+        loop files.Length - keep
+            try FileDelete(dir "\" files[A_Index])
+    }
+
+    ; Bildschirmausschnitt als HBITMAP (Aufrufer löscht es)
+    static ScreenBitmap(r) {
+        sdc := DllCall("GetDC", "ptr", 0, "ptr")
+        mdc := DllCall("CreateCompatibleDC", "ptr", sdc, "ptr")
+        hbm := DllCall("CreateCompatibleBitmap", "ptr", sdc, "int", r[3], "int", r[4], "ptr")
+        old := DllCall("SelectObject", "ptr", mdc, "ptr", hbm, "ptr")
+        DllCall("BitBlt", "ptr", mdc, "int", 0, "int", 0, "int", r[3], "int", r[4], "ptr", sdc, "int", r[1], "int", r[2], "uint", 0x40CC0020)
+        DllCall("SelectObject", "ptr", mdc, "ptr", old)
+        DllCall("DeleteDC", "ptr", mdc)
+        DllCall("ReleaseDC", "ptr", 0, "ptr", sdc)
+        return hbm
+    }
+
+    static SavePng(hbm, file) {
+        static tok := 0
+        if !tok {
+            DllCall("LoadLibrary", "str", "gdiplus", "ptr")
+            si := Buffer(24, 0), NumPut("uint", 1, si)
+            DllCall("gdiplus\GdiplusStartup", "ptr*", &tok, "ptr", si, "ptr", 0)
+        }
+        pb := 0
+        DllCall("gdiplus\GdipCreateBitmapFromHBITMAP", "ptr", hbm, "ptr", 0, "ptr*", &pb)
+        if !pb
+            return false
+        id := Buffer(16)
+        DllCall("ole32\CLSIDFromString", "str", "{557CF406-1A04-11D3-9A73-0000F81EF32E}", "ptr", id)
+        st := DllCall("gdiplus\GdipSaveImageToFile", "ptr", pb, "str", file, "ptr", id, "ptr", 0)
+        DllCall("gdiplus\GdipDisposeImage", "ptr", pb)
+        return st = 0
+    }
+
     static ReadStats(v := 0) {
         auto := this.AutoArea()
         this.LastRect := this.CaptureRect()
@@ -3209,6 +3300,7 @@ AutoHoehe=800
                 r := this.ReadTip(prevTexts, targets, waitChg, same ? Min(maxWait, 3000) + 250 * same : maxWait, maxMiss)
                 text := r.text, key := r.key, this.TipMs := this.Tick() - t0
                 if (key = "") {
+                    this.DebugShot(no, "nicht_lesbar")
                     FileAppend("[" no "] NICHT LESBAR nach " r.hovers " Anfahrten  -> angehalten`n", logFile, "UTF-8")
                     this.Say("Tooltip nicht lesbar, angehalten | nach " this.TipMs " ms, " this.HoverCnt "x gehovert", no)
                     if this.StopReq
@@ -3231,6 +3323,7 @@ AutoHoehe=800
                     ; je kürzer der Abstand zur letzten Lesung, desto sicherer ist nichts Neues da.
                     same++
                     FileAppend("[" no "] keine Änderung, Anlauf " same " / " maxSame "`n", logFile, "UTF-8")
+                    this.DebugShot(no, "keine_aenderung")
                     this.Say("Keine Änderung nach dem Klick, Anlauf " same " von " maxSame " | " this.TipMs " ms gewartet, " this.HoverCnt "x gehovert", no)
                     ; sicherheitshalber trotzdem prüfen: sieht es nach Treffer aus, wird ganz normal nachgelesen
                     e := this.Evaluate([text], targets)
@@ -3240,6 +3333,7 @@ AutoHoehe=800
                             ; der Wurf kam nur spät an: wie jeden anderen ins Log und an die Anzeige (bester Wurf)
                             if this.OnThrow
                                 try this.OnThrow.Call(no, e, texts)
+                            this.DebugShot(no, e.ok ? "treffer" : "unklar", e.summary)
                             entry := "[" no "] " e.summary (e.ok ? "  -> TREFFER" : "  -> UNKLAR, angehalten") "   (nach „keine Änderung“ nachgelesen)`n"
                             for t in texts
                                 entry .= "    " A_Index ": " StrReplace(StrReplace(t, "`r"), "`n", " | ") "`n"
@@ -3269,6 +3363,7 @@ AutoHoehe=800
                 e := this.Evaluate(texts, targets)
                 if this.OnThrow
                     try this.OnThrow.Call(no, e, texts)
+                this.DebugShot(no, e.ok ? "treffer" : e.unsure ? "unklar" : "weiter", e.summary)
                 entry := "[" no "] " e.summary (e.ok ? "  -> TREFFER" : e.unsure ? "  -> UNKLAR, angehalten" : "  -> weiter")
                     . (r.hovers ? "   (Tooltip nach " r.hovers "x Neuanfahren)" : "")
                     . "`n"
@@ -3326,6 +3421,7 @@ AutoHoehe=800
                     break
             texts := this.ReadMore(text, targets)
             e := this.Evaluate(texts, targets)
+            this.DebugShot(0, "test", e.summary)
             if this.OnTest {
                 this.OnTest.Call(text, e.detail, e.ok)
                 return

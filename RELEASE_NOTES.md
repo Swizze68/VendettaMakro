@@ -1,3 +1,9 @@
+## Neu in 2.5.8
+
+- Neuer Schalter **Debug-Modus** (Einstellungen, neben „Fehlerprotokoll öffnen“): Die Rappelz Erweckung speichert dann bei jedem Wurf das gelesene Bild im Ordner `Erweckung_Logs\Debug` und schreibt eine Zeile in `debug.txt` (Uhrzeit, Wurf, Ergebnis, gelesener Bereich, Mausposition, Zeit bis zum Tooltip). Auch „Test (Stats lesen)“ speichert ein Bild.
+- Es bleiben nur die neuesten 300 Bilder. Ist `debug.txt` größer als 2 MB, wird sie zu `debug_alt.txt`. Nur zur Fehlersuche einschalten, das Speichern kostet etwas Zeit.
+- Programmfehler stehen wie bisher immer in `Vendetta_Fehler.txt`.
+
 ## Neu in 2.5.7
 
 - Rappelz Erweckung, neuer Schalter **Lesebereich** (neben „Punkt übernehmen“): Er zeigt einen Kasten, den du dorthin ziehst, wo der Tooltip erscheint. Gelesen wird dann nur, was im Kasten steht. Leiste oben ziehen = verschieben, Rand oder Ecke ziehen = Größe ändern, ✕ oder nochmal den Schalter = aus. Lage und Größe bleiben gespeichert.

@@ -20,11 +20,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 2.5.7
+;@Ahk2Exe-SetVersion 2.5.8
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "2.5.7"
+APPVERSION := "2.5.8"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -956,7 +956,9 @@ Lbl(4, 104, 334, 130, "Start um (HH:MM)")
 edStartAt := Edt(4, 238, 335, 62, "")
 btnTop := Btn(4, 104, 372, 296, 26, "☐ Immer im Vordergrund", ToggleTop, CPANEL2)
 Toggle(4, "minimize", "Beim Start zum Icon verkleinern", 104, 404, 296, 26, true)
-btnErrLog := Btn(4, 104, 438, 296, 26, "Fehlerprotokoll öffnen", ErrOpen)
+btnErrLog := Btn(4, 104, 438, 146, 26, "Fehlerprotokoll öffnen", ErrOpen)
+Toggle(4, "debug", "Debug-Modus", 254, 438, 146, 26)
+tg["debug"].OnEvent("Click", DebugClick)
 
 g.SetFont("s9 c" CTXT)
 Lbl(4, 432, 134, 296, "Eingabe-Modus", CMUTED, 20)
@@ -7256,6 +7258,7 @@ ErwLoadUI(*) {
     SetToggle("erwinf", Erweckung.Unlimited())
     SetToggle("erwbg", ErwHg.On())
     ErwBox.Sync()
+    SetToggle("debug", Erweckung.DebugOn())
     ErwShowInf()
     SetTimer(ErwAutoSave, 0)
     erwSaved := ErwSnap()
@@ -9660,6 +9663,7 @@ UiTips() {
     Tip(groups["msgtarget"][2], "Schickt Eingaben an das angeklickte Unterfenster, falls das Spiel eines hat.")
     Tip(edBgDelay, "So lange wird im Hintergrund mindestens gedrückt gehalten. 50 hat sich bewährt.")
     Tip(btnErrLog, "Öffnet Vendetta_Fehler.txt: jeder Fehler mit Uhrzeit, Seite und dem, was gerade lief.")
+    Tip(tg["debug"], "Zur Fehlersuche: Die Erweckung speichert bei jedem Wurf das gelesene Bild`nund eine Zeile in Erweckung_Logs\Debug\debug.txt (höchstens 300 Bilder).`nDanach wieder ausschalten, das Speichern kostet etwas Zeit.")
     Tip(btnKeyTest, "Schickt die Taste im Hintergrund an das Spiel und prüft am Spielbild, ob sie ankam. Klappt es nicht, werden die anderen Arten probiert. Nochmal klicken = abbrechen.")
     Tip(edTestKey, "Taste für den Test. Am besten eine, die im Spiel ein Fenster öffnet (z. B. Inventar).")
     Tip(tg["keepact"], "Meldet dem Spiel beim ersten Tastendruck, es sei aktiv.`nAusprobieren, wenn Tasten im Hintergrund nicht ankommen.")
@@ -10318,6 +10322,14 @@ ErrOpen(*) {
         return
     }
     try Run('notepad.exe "' ErrFile() '"')
+}
+
+; Debug-Modus der Erweckung ([Debug] Ein in der RappelzErweckung.ini, seit v2.5.8): die Lib speichert je Wurf
+; das gelesene Bild und eine Zeile in Erweckung_Logs\Debug (höchstens 300 Bilder)
+DebugClick(*) {
+    IniWrite(sel["debug"] ? 1 : 0, Erweckung.IniPath, "Debug", "Ein")
+    SetInfo(sel["debug"] ? "Debug an: jeder Wurf speichert das gelesene Bild in Erweckung_Logs\Debug (die neuesten 300) und eine Zeile in debug.txt"
+        : "Debug aus: es werden keine Bilder mehr gespeichert")
 }
 
 ; Schein des Mini-Icons umfärben (die Bilder entstehen beim ersten Gebrauch und bleiben in %TEMP%):
