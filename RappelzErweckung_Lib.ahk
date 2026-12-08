@@ -2064,20 +2064,27 @@ AutoHoehe=800
         return out
     }
 
-    ; leerer Slot unten im Tooltip: "(Empty)", auch verlesen ("(Ernpty)", "(Envty)")
+    ; leerer Slot unten im Tooltip: "(Empty)", auch verlesen ("(Ernpty)", "(Envty)").
+    ; Nicht mit ":" am Ende: "Overlord:" wird oft als "(Yerbrd:" gelesen (zählte als Slot, falscher Treffer)
     static IsEmptySlot(t) {
-        return RegExMatch(t, "i)^[^\p{L}\d(]*\(\S{3,7}$") || RegExMatch(t, "i)\bE(m|rn|n|nv)pty\b")
+        return RegExMatch(t, "i)^[^\p{L}\d(]*\(\S{2,6}[^\s:]$") || RegExMatch(t, "i)\bE(m|rn|n|nv)pty\b")
             || RegExMatch(t, "i)^[^\p{L}\d]{0,4}Leer[^\p{L}\d]{0,3}$")
     }
 
     ; Anzahl der Slots aus den Höhen; eine übersehene Zeile dazwischen wird am
-    ; doppelten Abstand erkannt. Mehr als 4 gibt es nicht.
+    ; doppelten Abstand erkannt. Mehr als 4 gibt es nicht. Die Slots stehen lückenlos ganz unten:
+    ; ergäben die Abstände mehr als 4, gehört die oberste Zeile nicht dazu (verlesener Text darüber).
     static CountSlots(ys) {
-        if (ys.Length < 2)
-            return ys.Length
-        pitch := 100000
-        loop ys.Length - 1
-            pitch := Min(pitch, ys[A_Index + 1] - ys[A_Index])
+        loop {
+            if (ys.Length < 2)
+                return ys.Length
+            pitch := 100000
+            loop ys.Length - 1
+                pitch := Min(pitch, ys[A_Index + 1] - ys[A_Index])
+            if (ys.Length < 3 || pitch <= 5 || Round((ys[ys.Length] - ys[1]) / pitch) + 1 <= 4)
+                break
+            ys := ys.Clone(), ys.RemoveAt(1)
+        }
         n := ys.Length
         if (ys.Length >= 3 && pitch > 5)
             n := Max(n, Round((ys[ys.Length] - ys[1]) / pitch) + 1)
