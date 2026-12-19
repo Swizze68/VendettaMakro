@@ -304,11 +304,15 @@ AutoHoehe=800
             skills := this.SkillNames(namePart)
             if IsObject(skills)
                 names := ["Skill " skills[1]], stat := ""
-            targets.Push({names: names, op: p.op, val: p.val, max: p.max, sect: sect, must: must, stat: stat, skills: skills})
+            tg := {names: names, op: p.op, val: p.val, max: p.max, sect: sect, must: must, stat: stat, skills: skills, grp: p.grp, part: p.part}
+            if (!IsObject(skills) && IsObject(this.Weapon) && this.Art() = "Waffe")
+                this.WpnTarget(tg, namePart)
+            targets.Push(tg)
             i++
         }
         if !targets.Length
             throw Error("Keine Ziele in [Ziele] eingetragen.")
+        this.WpnTwins(targets)
         return targets
     }
 
@@ -566,15 +570,488 @@ AutoHoehe=800
 
     static Art() {
         s := this.Sects()
-        return (s.Length = 1 && InStr(s[1], "Awak")) ? "Awakened" : "Identification"
+        return (s.Length = 1 && InStr(s[1], "Awak")) ? "Awakened" : IsObject(this.Weapon) ? "Waffe" : "Identification"
     }
 
+    ; "Waffe" liest denselben Abschnitt wie die Identifikation, wertet aber mit den Bereichen der Waffe
     static SetArt(art) {
-        IniWrite(art, this.IniPath, "Ziele", "Abschnitt")
+        IniWrite(art = "Waffe" ? "Identification" : art, this.IniPath, "Ziele", "Abschnitt")
+        name := art = "Waffe" && IsObject(this.Weapon) ? this.Weapon.name : ""
+        if (this.Ini("Ziele", "Waffe") != name)
+            IniWrite(name, this.IniPath, "Ziele", "Waffe")
     }
 
     static ArtName(art) {
-        return art = "Awakened" ? "Erweckung / Awakened" : "Identifikation / Identification"
+        return art = "Awakened" ? "Erweckung / Awakened"
+            : art = "Waffe" ? "Waffe / Weapon (" (IsObject(this.Weapon) ? this.Weapon.name : "?") ")" : "Identifikation / Identification"
+    }
+
+    ; ------------------------------------------------------------------ Waffen-Modus (Höllen-Waffen Lv 195)
+    ; Die Bereiche kommen aus Vendetta (SetWeapon), der Einzel-Bot kennt sie nicht und arbeitet wie bisher.
+    ; {name, slots, rows: [{grp, part, en, de, min, max, info}]}, "" = kein Waffen-Modus
+    static Weapon := ""
+
+    ; ids = Map(Effekt-Nummer -> [[Schlüssel, Wert], …]): manche Clients zeigen hinter dem Effekt "[ID:700132]"
+    static SetWeapon(name, slots := 4, rows := "", ids := "") {
+        this.Weapon := ""
+        if (name = "")
+            return
+        sets := Map()
+        for r in rows {
+            r.info := this.WpnName(r.en)
+            if (r.grp = "Effekt")
+                sets[r.part] := (sets.Has(r.part) ? sets[r.part] "|" : "") r.info.key
+        }
+        this.Weapon := {name: name, slots: slots, rows: rows, ids: IsObject(ids) ? ids : Map(), sets: sets}
+        for r in rows {
+            r.goal := {names: [], stat: "", grp: r.grp, part: r.part, op: ">=", val: r.min, max: ""}
+            this.WpnTarget(r.goal, r.en)
+        }
+    }
+
+    ; Name einer Tabellenzeile zerlegen: "M. Atk (2. Zeile)", "Int. %", "Strength, Int.", "All Stats"
+    static WpnName(name) {
+        second := InStr(name, "(2.") > 0, pct := InStr(name, "%") > 0
+        core := Trim(RegExReplace(name, "\(2\.[^)]*\)|%")), stats := [], key := ""
+        for p in StrSplit(core, ",", " ") {
+            s := this.StatOf(p)
+            stats.Push(s)
+            key .= (key = "" ? "" : "+") (IsObject(s) ? s.en : p)
+        }
+        return {key: key (pct ? " %" : ""), stats: stats, pct: pct, second: second, all: RegExMatch(core, "i)^al+e?\s") > 0, core: core}
+    }
+
+    ; Ziel um das ergänzen, was für die Waffe gilt (t.wpn): eigener Bereich, Bereiche der Geschwister (gleicher Stat, andere Zeile)
+    static WpnTarget(t, namePart) {
+        if (IsObject(t.stat) && t.stat.en = "Slots")
+            return
+        en := Trim(StrSplit(namePart, "|")[1]), w := this.WpnName(en)
+        own := "", sibs := [], spans := [], main := "", eff := false, rest := false
+        for r in this.Weapon.rows {
+            if (r.info.key != w.key)
+                continue
+            spans.Push([r.min, r.max])
+            eff := eff || r.grp = "Effekt", rest := rest || r.grp != "Effekt"
+            if (r.info.second = w.second && r.grp = t.grp && (t.part = "" || r.part = t.part) && !IsObject(own))
+                own := [r.min, r.max]
+            else
+                sibs.Push([r.min, r.max])
+            if (!r.info.second && r.grp = "")
+                main := [r.min, r.max]
+        }
+        has2 := false
+        for r in this.Weapon.rows
+            has2 := has2 || (r.info.key = w.key && r.info.second)
+        if !IsObject(own) && spans.Length
+            own := spans[1].Clone()
+        t.wpn := {key: w.key, stats: w.stats, pct: w.pct, second: w.second, all: w.all, own: own, sibs: sibs, spans: spans,
+            main: has2 ? main : "", nth: 0, mixed: eff && rest}
+        twin := (pc) => this.HasRow("Effekt", w.key, pc)
+        t.wpn.pair := t.grp = "Effekt" && twin(!w.pct)          ; "Int. +48" und "Int. +8%" im selben Effekt
+        t.label := en
+        if (w.stats.Length = 1 && IsObject(w.stats[1]))
+            t.stat := w.stats[1], t.names := w.stats[1].names
+        else
+            t.stat := "", t.names := w.all ? [en, "All Stats", "Alle Attribute"]
+                : InStr(w.core, "Perf") ? ["Perf. Block", "Perfect Block", "Perf. Blockrate", "Perfekter Block"] : [en]
+    }
+
+    ; steht derselbe Stat im Effekt auch mit bzw. ohne Prozent?
+    static HasRow(grp, key, pct) {
+        want := RegExReplace(key, " %$") (pct ? " %" : "")
+        for r in this.Weapon.rows
+            if (r.grp = grp && r.info.key = want)
+                return true
+        return false
+    }
+
+    ; derselbe Stat in zwei Gruppen verlangt (Krit. Trefferrate im Effekt und bei LP/MP/Krit.): dann müssen es zwei Zeilen
+    ; sein. Der Effekt steht im Tooltip immer zuerst.
+    static WpnTwins(targets) {
+        for a in targets
+            for b in targets
+                if (a.HasOwnProp("wpn") && b.HasOwnProp("wpn") && a.grp = "Effekt" && b.grp != "Effekt" && a.wpn.key = b.wpn.key)
+                    a.wpn.nth := 1, b.wpn.nth := 2
+    }
+
+    ; Attribute, die vor der Zahl stehen ("Strength, Int. +18" nennt zwei) -> Map(en -> 1)
+    static Attrs(prefix) {
+        static words := "", memo := Map()
+        if memo.Has(prefix)
+            return memo[prefix]
+        if !IsObject(words) {
+            words := []
+            for s in this.Stats()
+                if InStr(s.cat, "Attribut")
+                    for n in s.names
+                        words.Push({en: s.en, w: this.Fold(n)})
+            words.Push({en: "Int.", w: "lnt"})
+        }
+        out := Map(), pos := 1
+        while RegExMatch(prefix, "\p{L}{3,}", &m, pos) {
+            pos := m.Pos + m.Len, f := this.Fold(m[0])
+            for x in words
+                if (f = x.w || (StrLen(x.w) >= 5 && Abs(StrLen(f) - StrLen(x.w)) <= 1 && this.Dist(f, x.w) <= 1)) {
+                    out[x.en] := 1
+                    break
+                }
+        }
+        if (memo.Count > 3000)
+            memo.Clear()
+        return memo[prefix] := out
+    }
+
+    ; Position hinter dem Namen, 0 = andere Zeile. Wie StatPos, kennt aber auch Zeilen mit mehreren Stats.
+    static WpnPos(line, t) {
+        pre := this.LinePrefix(line), at := this.Attrs(pre), w := t.wpn
+        if w.all
+            return (at.Count >= 3 || at.Has("Wisdom") || RegExMatch(pre, "i)^\W*al+e?\s+(stat|att?r)")) ? StrLen(pre) + 1 : 0
+        if (w.stats.Length > 1) {
+            for s in w.stats
+                if !(IsObject(s) && at.Has(s.en))
+                    return 0
+            return at.Count = w.stats.Length ? StrLen(pre) + 1 : 0
+        }
+        return at.Count > 1 ? 0 : this.StatPos(line, t)
+    }
+
+    static InSpan(v, r) => v >= r[1] - 0.05 && v <= r[2] + 0.05
+
+    static InSpans(v, list) {
+        for r in list
+            if this.InSpan(v, r)
+                return true
+        return false
+    }
+
+    ; Deutungen einer Zahl auf die behalten, die in einen dieser Bereiche passen (passt keine, bleibt alles)
+    static Narrow(num, list) {
+        ok := []
+        for v in num.vals
+            if this.InSpans(v, list)
+                ok.Push(v)
+        if (!ok.Length || ok.Length = num.vals.Length)
+            return num
+        show := ""
+        for v in ok
+            show .= (show = "" ? "" : " oder ") "+" Format("{:g}", v)
+        return {vals: ok, clean: false, show: show (ok.Length > 1 ? "?" : "")}
+    }
+
+    ; erfüllt der Wert das Ziel? Werte, die klar zu einer anderen Zeile desselben Stats gehören, zählen nicht
+    ; (Stärke 100-120 aus dem einen Effekt ist nicht die Stärke 40-48 aus dem anderen).
+    static WpnFits(v, t) {
+        w := t.wpn
+        return this.Fits(v, t) && (!IsObject(w.own) || this.InSpan(v, w.own) || !this.InSpans(v, w.sibs))
+    }
+
+    ; Ein Waffen-Ziel in einer Lesung, Rückgabe wie Judge.
+    ; Reihenfolge im Tooltip (an allen Bildern gleich): Effekt, Angriff, Zusatz, Abwehr …, Krit. Trefferstärke
+    static JudgeWpn(text, t, all := "") {
+        static rank := Map("none", 0, "miss", 1, "unsure", 2, "hit", 3)
+        w := t.wpn, cur := "", list := [], best := {state: "none", clean: false, show: "?"}
+        if (t.grp = "Effekt" && IsObject(ef := this.EffAt(text, all))) {
+            ; Nummer gelesen: der Effekt steht damit samt allen Werten fest
+            if (!ef.vals.Has(w.key) || (t.part != "" && this.Weapon.sets.Has(t.part) && this.Weapon.sets[t.part] != ef.sig))
+                return {state: "miss", clean: true, show: "anderer Effekt"}
+            v := ef.vals[w.key]
+            return {state: this.Fits(v, t) ? "hit" : "miss", clean: true, show: "+" Format("{:g}", v) (w.pct ? "%" : "")}
+        }
+        atk := this.AtkAt(text), plain := 0
+        for i, line in StrSplit(text, "`n", "`r") {
+            if (SubStr(line, 1, 1) = "§") {
+                cur := SubStr(line, 2)
+                continue
+            }
+            if (InStr(cur, "Awak") || this.IsEmptySlot(line))
+                continue
+            if !(p := this.WpnPos(line, t)) {
+                if IsObject(n := this.WpnPart(line, t))
+                    list.Push({at: i, num: n})
+                continue
+            }
+            rest := this.NumFix(SubStr(line, p)), pct := InStr(rest, "%") > 0
+            if !pct
+                plain++
+            if (pct != w.pct) {
+                ; "Int. +8%" liest die Texterkennung oft nur als "Int." oder "Int. +06": im Effekt (über dem Angriff) ist das
+                ; die Prozentzeile -> unlesbar statt „nicht da“
+                if (w.pct && t.grp = "Effekt" && atk && i < atk && (!w.pair || plain > 1)) {
+                    n := this.ParseNumber(rest, true)                          ; "+06" gibt es nicht
+                    list.Push({at: i, num: !RegExMatch(rest, "^\W*0\d") && this.InSpans(n.vals.Length ? n.vals[1] : -1, [w.own]) ? {vals: [n.vals[1]], clean: false, show: n.show}
+                        : {vals: [], clean: false, show: "unlesbar"}})
+                }
+                continue
+            }
+            if (!w.pct && w.pair && plain > 1)          ; die zweite Zeile ist die mit Prozent
+                continue
+            num := this.Narrow(this.ParseNumber(rest, w.pct), w.spans)
+            ; "+11" = 11 aus dem Effekt oder 1.1 (Punkt nicht gelesen) aus LP/MP/Krit.? Der Effekt steht immer über dem Angriff.
+            if (num.vals.Length > 1 && w.mixed && atk)
+                num := this.Narrow(num, (i < atk) = (t.grp = "Effekt") ? [w.own] : w.sibs)
+            list.Push({at: i, num: num})
+        }
+        if IsObject(w.main) {
+            ; Angriff steht bis zu zweimal da: die Grundzeile zuerst, die Zusatzzeile mit viel kleinerem Wert danach.
+            ; "+1165" ohne gelesenen Punkt könnte auch 116,5 sein -> die Reihenfolge entscheidet.
+            mi := 0
+            for k, x in list
+                for v in x.num.vals
+                    if (!mi && this.InSpan(v, w.main))
+                        mi := k
+            if !mi                                      ; Grundzeile ohne lesbare Zahl?
+                for k, x in list
+                    if (!mi && !x.num.vals.Length)
+                        mi := k
+            rows := []
+            for k, x in list
+                if (w.second ? k > mi : k = mi || !mi)
+                    rows.Push({at: x.at, num: this.Narrow(x.num, [w.own])})
+            list := rows
+        } else if (w.nth = 1 && list.Length > 1)
+            list := [list[1]]
+        else if (w.nth = 2 && list.Length)
+            list.RemoveAt(1)
+        for x in list {
+            n := x.num, yes := 0, alien := n.vals.Length > 0
+            for v in n.vals
+                yes += this.WpnFits(v, t), alien := alien && IsObject(w.own) && !this.InSpan(v, w.own) && this.InSpans(v, w.sibs)
+            st := alien ? "miss" : !n.vals.Length ? "unsure" : yes = n.vals.Length ? "hit" : yes ? "unsure" : "miss"
+            if (rank[st] > rank[best.state])
+                best := {state: st, clean: n.clean, show: n.show (w.pct && n.vals.Length && !InStr(n.show, "%") ? "%" : "")}
+        }
+        return best
+    }
+
+    ; Effekt dieser Lesung: {id, vals: Map(Schlüssel -> Wert), sig}, sonst "". Der Reihe nach: Nummer dahinter ("[ID:700132]"),
+    ; Nummer aus den anderen Lesungen (all) desselben Tooltips, wenn sie sich einig sind, und zuletzt die gelesenen Werte,
+    ; wenn sie nur zu einem Effekt passen (jeder Effekt hat feste Werte: "Int. +48" gibt es beim 1H Stab nur mit 8 %).
+    static EffAt(text, all := "") {
+        static last := "", res := ""
+        key := this.Weapon.name "|" text
+        if (all is Array)
+            for x in all
+                key .= "|" x
+        if (key == last)
+            return res
+        last := key, got := this.EffRead(text), res := this.EffIn(text, got)
+        if (!IsObject(res) && all is Array) {
+            one := "", more := false
+            for x in all
+                if IsObject(e := this.EffIn(x, this.EffRead(x)))
+                    more := more || (IsObject(one) && one.id != e.id), one := e
+            if more
+                return res
+            if (IsObject(one) && this.EffFits(got, one.id))
+                return res := one
+        }
+        if !IsObject(res) {
+            hit := ""
+            for id in this.Weapon.ids
+                if this.EffFits(got, id, true) {
+                    if (hit != "")
+                        return res
+                    hit := id
+                }
+            if (hit != "")
+                res := this.EffOf(hit)
+        }
+        return res
+    }
+
+    static EffOf(id) {
+        vals := Map(), sig := ""
+        for p in this.Weapon.ids[id]
+            vals[p[1]] := p[2], sig .= (sig = "" ? "" : "|") p[1]
+        return {id: id, vals: vals, sig: sig}
+    }
+
+    static EffIn(text, got) {
+        pos := 1
+        while RegExMatch(text, "(?<!\d)(7\d{5})(?!\d)", &m, pos) {
+            pos := m.Pos + m.Len
+            if (this.Weapon.ids.Has(m[1]) && this.EffFits(got, m[1]))
+                return this.EffOf(m[1])
+        }
+        return ""
+    }
+
+    ; Passt der Effekt zu den gelesenen Werten? Nein, wenn bei einem Stat nur andere Werte dastehen.
+    ; sure = mindestens ein Wert muss genau passen und keiner widersprechen; ein Stat, den der Effekt nicht hat, zählt als Widerspruch
+    static EffFits(got, id, sure := false) {
+        yes := 0, no := 0, has := Map()
+        for p in this.Weapon.ids[id] {
+            has[p[1]] := 1
+            if !got.Has(p[1])
+                continue
+            same := false
+            for v in got[p[1]]
+                same := same || Abs(v - p[2]) < 0.11
+            yes += same, no += !same
+        }
+        if sure
+            for k in got
+                no += !has.Has(k)
+        return sure ? yes && !no : yes || !no
+    }
+
+    ; gelesene Werte der Effekt-Stats über dem Angriff: Map(Schlüssel -> [Deutungen])
+    static EffRead(text) {
+        static last := "", got := ""
+        if (text == last)
+            return got
+        last := text, got := Map(), seen := Map(), atk := this.AtkAt(text)
+        for r in this.Weapon.rows {
+            if (r.grp != "Effekt" || seen.Has(r.info.key))
+                continue
+            seen[r.info.key] := 1
+            for i, line in StrSplit(text, "`n", "`r") {
+                if (atk && i >= atk)
+                    break
+                if (SubStr(line, 1, 1) = "§" || !(q := this.WpnPos(line, r.goal)))
+                    continue
+                rest := this.NumFix(SubStr(line, q))
+                if ((InStr(rest, "%") > 0) != r.info.pct)
+                    continue
+                for v in this.ParseNumber(rest, r.info.pct).vals
+                    got.Has(r.info.key) ? got[r.info.key].Push(v) : got[r.info.key] := [v]
+            }
+        }
+        return got
+    }
+
+    ; Nummer der Zeile mit dem Angriff (Grundwert), 0 = nicht gelesen
+    static AtkAt(text) {
+        static last := "", res := 0, forWpn := ""
+        if (text == last && forWpn = this.Weapon.name)
+            return res
+        last := text, forWpn := this.Weapon.name, res := 0
+        for i, line in StrSplit(text, "`n", "`r")
+            for r in this.Weapon.rows
+                if (!res && r.grp = "" && InStr(r.en, "Atk") && !InStr(line, "%") && (p := this.WpnPos(line, r.goal)))
+                    for v in this.ParseNumber(this.NumFix(SubStr(line, p)), false).vals
+                        if this.InSpan(v, [r.min, r.max])
+                            res := i
+        return res
+    }
+
+    ; Nur der Anfang des Namens ist lesbar ("Critical +24.3", "P. +748.5"). Passt der Wert bei dieser Waffe zu genau einem
+    ; der Stats, die so anfangen, ist es der -> Zahl, sonst "".
+    static WpnPart(line, t) {
+        w := t.wpn
+        if (!IsObject(w.own) || !IsObject(t.stat) || w.second)
+            return ""
+        if !RegExMatch(line, "^\W*(\p{L}{4,})\b.*?([+-]?\s?\d.*)$", &m)
+            if !RegExMatch(line, "^\W*([PMpm])\.\s*([+-]\s?\d.*)$", &m)
+                return ""
+        if (!this.Starts(m[1], t.names) || this.Attrs(this.LinePrefix(line)).Count)
+            return ""
+        rest := this.NumFix(m[2])
+        if ((InStr(rest, "%") > 0) != w.pct)
+            return ""
+        num := this.Narrow(this.ParseNumber(rest, w.pct), [w.own])
+        if (!num.vals.Length || !this.InSpans(num.vals[1], [w.own]))
+            return ""
+        raw := this.ParseNumber(rest, w.pct).vals
+        for r in this.Weapon.rows {
+            if (r.info.key = w.key)
+                continue
+            if this.WpnPos(line, r.goal)                 ; die Zeile nennt deutlich einen anderen Stat
+                return ""
+            if (r.info.pct = w.pct && this.Starts(m[1], r.goal.names))
+                for v in raw
+                    if this.InSpan(v, [r.min, r.max])
+                        return ""
+        }
+        return {vals: num.vals, clean: false, show: RTrim(num.show, "?") "?"}
+    }
+
+    ; fängt einer dieser Namen mit dem Wort an? Wie SameStart, bei langen Wörtern mit zwei Lesefehlern ("Crittal")
+    static Starts(word, names) {
+        for n in names {
+            if this.SameStart(word, n)
+                return true
+            if (StrLen(word) >= 7 && RegExMatch(n, "^\s*(\p{L}{7,})[\s.]+\p{L}{3,}", &x) && this.Dist(this.Fold(word), this.Fold(x[1])) <= 2)
+                return true
+        }
+        return false
+    }
+
+    ; häufige Lesefehler in Zahlen: "%" als "0/0", "º/o" oder "'0", "0" als "ü", ".5" am Ende als "s"
+    static NumFix(rest) {
+        rest := RegExReplace(rest, "(\d)\s?[0oO°º]\/[0oO]", "$1%")
+        rest := RegExReplace(rest, "(\d)'[0oO](?=\s|$)", "$1%")
+        rest := RegExReplace(rest, "(?<=\d)[oOöÖüÜ](?=[\d.,]|\s|$)", "0")
+        return RegExReplace(rest, "(\d)s\s*$", "$1S")
+    }
+
+    ; größter Wert, den dieses Ziel bei der Waffe erreichen kann, sonst Meldung ("" = erreichbar)
+    static WpnImpossible(t) {
+        slot := this.IsSlotTarget(t), r := slot ? [0, this.Weapon.slots] : t.HasOwnProp("wpn") ? t.wpn.own : ""
+        if (!IsObject(r) || t.op = "<=")
+            return ""
+        n := slot ? "Slots" : t.label
+        if (t.val > r[2] + 0.0001)
+            return n " kann bei " this.Weapon.name " höchstens " Format("{:g}", r[2]) " sein, verlangt ist " Format("{:g}", t.val) "."
+        if (t.op = "bis" && t.max < r[1] - 0.0001)
+            return n " ist bei " this.Weapon.name " mindestens " Format("{:g}", r[1]) ", verlangt ist höchstens " Format("{:g}", t.max) "."
+        return ""
+    }
+
+    ; ------------------------------------------------------------------ Gruppen („eine davon“)
+    static Grp(t) => t.HasOwnProp("grp") ? t.grp : ""
+
+    ; Ziele zu Einheiten zusammenfassen: [{grp, must, parts: [[Nummern der Ziele]]}]. Ohne Gruppe ist jedes Ziel eine Einheit.
+    static Units(targets) {
+        out := [], idx := Map()
+        for i, t in targets {
+            gr := this.Grp(t)
+            if (gr = "") {
+                out.Push({grp: "", must: t.must, parts: [[i]]})
+                continue
+            }
+            if !idx.Has(gr)
+                idx[gr] := {grp: gr, must: false, parts: [], nums: Map()}, out.Push(idx[gr])
+            u := idx[gr], u.must := u.must || t.must
+            if (t.part != "" && u.nums.Has(t.part))
+                u.nums[t.part].Push(i)
+            else {
+                u.parts.Push([i])
+                if (t.part != "")
+                    u.nums[t.part] := u.parts[u.parts.Length]
+            }
+        }
+        return out
+    }
+
+    ; Zustand einer Einheit aus den Zuständen ihrer Ziele; win = Teil, der es entschieden hat
+    static UnitState(u, states, &win := "") {
+        best := "miss", win := ""
+        for p in u.parts {
+            hit := 0, opn := 0
+            for i in p
+                hit += states[i] = "hit", opn += states[i] = "unsure"
+            st := hit = p.Length ? "hit" : hit + opn = p.Length ? "unsure" : "miss"
+            if (win = "" || (st = "hit" && best != "hit") || (st = "unsure" && best = "miss"))
+                best := st, win := A_Index
+        }
+        return best
+    }
+
+    ; "Critical Power ab 20", "eins von: M. Ignore ab 480, Cast Spd ab 10" – für Startzeile und Übersicht
+    static GoalList(targets) {
+        out := []
+        for u in this.Units(targets) {
+            txt := ""
+            for p in u.parts {
+                one := ""
+                for i in p
+                    one .= (one = "" ? "" : " + ") this.GoalShort(targets[i])
+                txt .= (txt = "" ? "" : " oder ") one
+            }
+            out.Push(u.parts.Length > 1 ? "(" txt ")" : txt)
+        }
+        return out
     }
 
     ; Richtwert des Stats für diese Art
@@ -611,13 +1088,18 @@ AutoHoehe=800
     ; ------------------------------------------------------------------ Bereiche (Min bis Max)
     ; Zielzeile zerlegen: {name, op, val, max}, "" = ungültig.
     ; Außer >=, <= und = geht auch ein Bereich: "Critical Power = 9-10" (op "bis", val = Min, max = Max)
+    ; "[Abwehr] P. Def >= 500": von den Zeilen einer Gruppe reicht eine. "[Effekt:2] …": Zeilen mit derselben Nummer
+    ; gehören zusammen (alle nötig), von den Nummern reicht eine. Rückgabe dafür: grp und part ("" = ohne Gruppe).
     static SplitLine(v) {
+        grp := "", part := ""
+        if RegExMatch(v, "^(\s*!?\s*)\[([^\]:]+)(?::(\d+))?\]\s*(.+)$", &g)
+            grp := Trim(g[2]), part := g[3], v := g[1] g[4]
         if RegExMatch(v, "^(.+?)\s*(>=|<=|=)\s*([-+]?\d+(?:[.,]\d+)?)\s*$", &m)
-            return {name: m[1], op: m[2], val: Number(StrReplace(m[3], ",", ".")), max: ""}
+            return {name: m[1], op: m[2], val: Number(StrReplace(m[3], ",", ".")), max: "", grp: grp, part: part}
         if !RegExMatch(v, "^([^<>=]+?)(?:\s*=\s*|\s+)(\d+(?:[.,]\d+)?)\s*(?:-|–|—|bis)\s*(\d+(?:[.,]\d+)?)\s*$", &m)
             return ""
         lo := Number(StrReplace(m[2], ",", ".")), hi := Number(StrReplace(m[3], ",", "."))
-        return hi < lo ? "" : {name: m[1], op: "bis", val: lo, max: hi}
+        return hi < lo ? "" : {name: m[1], op: "bis", val: lo, max: hi, grp: grp, part: part}
     }
 
     ; erfüllt der Wert das Ziel?
@@ -719,6 +1201,8 @@ AutoHoehe=800
                     return ""
             return "Skills gibt es nur bei der Identifikation, nicht bei der Erweckung."
         }
+        if (IsObject(this.Weapon) && this.Art() = "Waffe")
+            return this.WpnImpossible(t)
         if (t.op = "<=" || !IsObject(t.stat))
             return ""
         sects := t.sect != "" ? [t.sect] : this.Sects()
@@ -742,15 +1226,19 @@ AutoHoehe=800
 
     ; Meldung, wenn die Ziele zusammen unerreichbar sind (der Bot würde ewig rollen)
     static CheckTargets(targets) {
-        msg := "", possible := 0, optional := 0, must := false
+        msg := "", possible := 0, optional := 0, must := false, bad := []
         for t in targets {
             m := this.Impossible(t)
+            bad.Push(m = "" ? "hit" : "miss")
             if (m != "")
                 msg .= (msg = "" ? "" : "`n") m
-            if t.must
-                must := must || m != ""
+        }
+        for u in this.Units(targets) {
+            ok := this.UnitState(u, bad) = "hit"
+            if u.must
+                must := must || !ok
             else
-                optional++, possible += (m = "")
+                optional++, possible += ok
         }
         need := this.Ini("Ziele", "Modus", "alle") = "mindestens"
             ? Min(optional, Integer(this.Ini("Ziele", "MindestTreffer", "1"))) : optional
@@ -1662,7 +2150,15 @@ AutoHoehe=800
     ; Passt die Zahl hinter dem Kurznamen zu diesem Stat? Verschluckt die OCR "Recov.", steht bei HP Regen auch nur
     ; "HP +127.1" da, aber MAX HP ist 900 bis 1000. Mit Grenzen=0 (andere Items) zählt alles, was kein Regen-Wert ist.
     static OwnValue(rest, stat) {
-        r := this.StatRange(stat, "Identification", true), g := this.StatRange(this.StatOf(SubStr(stat.en, 5) " Regen"), "Identification", true)
+        other := this.StatOf(SubStr(stat.en, 5) " Regen")
+        r := this.StatRange(stat, "Identification", true), g := this.StatRange(other, "Identification", true)
+        if IsObject(this.Weapon)
+            for x in this.Weapon.rows {
+                if (x.info.key = stat.en)
+                    r := [x.min, x.max]
+                if IsObject(other) && (x.info.key = other.en)
+                    g := [x.min, x.max]
+            }
         own := false, regen := false
         for v in this.ParseNumber(rest, false).vals {
             own := own || (IsObject(r) && v >= r[1] - 0.05 && v <= r[2] + 0.05)
@@ -1999,15 +2495,18 @@ AutoHoehe=800
                     continue
                 if (l.x < anchor.x - tol || l.x > anchor.x + anchor.w + 400)
                     continue   ; andere Spalte (z.B. Enhance-Fenster daneben)
-                if this.IsHeader(l.t, sects) {
+                if (!tail && l.x <= anchor.x + 40 && this.IsTail(l.t)) {       ; vor der Prüfung auf Überschriften: "[ Next Level Effect]" ist auch eine
+                    tail := true
+                    continue
+                }
+                if (!RegExMatch(l.t, "\d{6}") && this.IsHeader(l.t, sects)) {          ; "[ID:701038]" allein in einer Zeile ist keine
                     if (l.x <= anchor.x + 40)
                         break      ; nächste Überschrift in derselben Spalte -> Abschnitt zu Ende
                     continue       ; Überschrift im Tooltip daneben
                 }
                 ; darunter stehen "[ Next Level Effect]" (oft ohne "[" gelesen), die Seelenkraft und die Seelensteine
                 ; ("Strength +70 / Strength +2%"): ab da zählen nur noch leere Slots, die stehen ganz unten
-                if (tail || (l.x <= anchor.x + 40 && this.IsTail(l.t))) {
-                    tail := true
+                if tail {
                     if this.IsEmptySlot(l.t)
                         rows.Push(l)
                     continue
@@ -2732,6 +3231,15 @@ AutoHoehe=800
                         continue
                     if (this.StatPos(line, t) || this.OtherStat(texts, m[1], t, m[2]))
                         continue
+                    if t.HasOwnProp("wpn") {          ; Waffe: nur Werte, die in den Bereich dieser Zeile passen
+                        if (!IsObject(t.wpn.own) || (InStr(m[2], "%") > 0) != t.wpn.pct)
+                            continue
+                        num := this.Narrow(this.ParseNumber(this.NumFix(m[2]), false), [t.wpn.own])
+                        for v in num.vals
+                            if (this.InSpan(v, t.wpn.own) && this.Fits(v, t))
+                                return {state: "unsure", show: m[1] " " RTrim(num.show, "?") "?"}
+                        continue
+                    }
                     num := this.ParseNumber(m[2], InStr(cur, "Awak"), this.HardMax(t.stat, cur), this.StatRange(t.stat, cur))
                     for v in num.vals
                         if this.Fits(v, t)
@@ -2772,7 +3280,7 @@ AutoHoehe=800
     static Evaluate(texts, targets) {
         if !(texts is Array)
             texts := [texts]
-        hits := 0, open := 0, optional := 0, mustMiss := 0, mustOpen := 0, allNone := true, summary := "", detail := "", goals := []
+        hits := 0, open := 0, optional := 0, mustMiss := 0, mustOpen := 0, allNone := true, summary := "", detail := "", goals := [], states := []
         for t in targets {
             cnt := Map("hit", 0, "miss", 0, "unsure", 0, "none", 0)
             cln := Map("hit", 0, "miss", 0, "unsure", 0, "none", 0)
@@ -2781,7 +3289,7 @@ AutoHoehe=800
             for text in texts {
                 if IsObject(slot)
                     break
-                j := this.Judge(text, t, texts)
+                j := t.HasOwnProp("wpn") ? this.JudgeWpn(text, t, texts) : this.Judge(text, t, texts)
                 ; Name da, Zahl unlesbar: zählt nur, wenn keine andere Lesung eine Zahl hat
                 if (j.state = "unsure" && InStr(j.show, "unlesbar") = 1) {
                     blank := j.show
@@ -2806,18 +3314,28 @@ AutoHoehe=800
                 state := pt.state, show := pt.show
             if (state != "none")
                 allNone := false
-            if (t.must)
-                mustMiss += (state = "miss" || state = "none"), mustOpen += (state = "unsure")
-            else
-                optional++, hits += (state = "hit"), open += (state = "unsure")
+            states.Push(state)
             shown := cshow != "" ? cshow : show != "" ? show : "?"
-            goals.Push({t: t, state: state, show: shown})
+            goals.Push({t: t, state: state, show: shown, skip: false})
             if (IsObject(t.skills) && t.skills.Length > 1)
                 shown .= " (" t.skills.Length " möglich)"
-            label := (t.must ? "!" : "") (t.sect != "" ? t.sect ": " : "") t.names[1]
+            label := (t.must ? "!" : "") (this.Grp(t) != "" ? t.grp ": " : "") (t.sect != "" ? t.sect ": " : "") (t.HasOwnProp("label") ? t.label : t.names[1])
             summary .= label "=" shown "  "
             detail .= label ": " (state = "none" ? "nicht gefunden" : shown)
                 . "   (Ziel " this.GoalText(t) ")   " (state = "hit" ? "OK" : state = "unsure" ? "UNKLAR" : "--") "`n"
+        }
+        ; Gruppen („eine davon“) zählen wie ein Ziel
+        units := this.Units(targets)
+        for u in units {
+            state := this.UnitState(u, states, &win)
+            if u.must
+                mustMiss += (state = "miss"), mustOpen += (state = "unsure")
+            else
+                optional++, hits += (state = "hit"), open += (state = "unsure")
+            if (state != "miss")             ; Gruppe erfüllt oder offen: die übrigen Teile interessieren nicht mehr
+                for k, p in u.parts
+                    for i in p
+                        goals[i].skip := k != win
         }
         need := (this.Ini("Ziele", "Modus", "alle") = "mindestens")
             ? Min(optional, Integer(this.Ini("Ziele", "MindestTreffer", "1"))) : optional
@@ -2841,6 +3359,8 @@ AutoHoehe=800
     static GoalName(t) {
         if IsObject(t.skills)
             return "Skill"
+        if t.HasOwnProp("label")
+            return t.label
         return (t.sect != "" ? t.sect ": " : "") (IsObject(t.stat) ? t.stat.en : t.names[1])
     }
 
@@ -2870,6 +3390,8 @@ AutoHoehe=800
         bad := [], good := [], twice := false
         for g in e.goals {
             t := g.t, n := this.GoalName(t), slots := this.IsSlotTarget(t)
+            if (g.HasOwnProp("skip") && g.skip)
+                continue
             if (g.state = "hit") {
                 good.Push(IsObject(t.skills) ? "Skill " g.show : n " " g.show)
                 continue
@@ -2883,6 +3405,8 @@ AutoHoehe=800
                 bad.Push((t.op = ">=" ? "Nur " : "") g.show " Slots, " this.Need(t))
             else if (g.state = "none")
                 bad.Push(n " fehlt")
+            else if (g.show = "anderer Effekt")
+                bad.Push(n " fehlt (anderer Effekt im Tooltip)")
             else
                 bad.Push(n " " (t.op = ">=" ? "nur " : "") g.show ", " this.Need(t))
         }
@@ -3237,9 +3761,7 @@ AutoHoehe=800
             logFile := this.LogDir "\run_" FormatTime(, "yyyyMMdd_HHmmss") ".txt"
             FileAppend("# " this.ArtName(this.Art()) "`n" (IsObject(this.Dev) ? "# " this.Dev.Info() "`n" : ""), logFile, "UTF-8")
             result := "Maximale Versuche (" maxTries ") erreicht."
-            wanted := []
-            for t in targets
-                wanted.Push(this.GoalShort(t))
+            wanted := this.GoalList(targets)
             this.Say("Start " FormatTime(, "HH:mm:ss") "  ·  " this.ArtName(this.Art()) (IsObject(this.Dev) ? "  ·  im Hintergrund" : "") "  ·  gesucht: " this.List(wanted, ", "))
 
             ; Startverzögerung (in 100-ms-Schritten, damit Stopp sofort greift)

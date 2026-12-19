@@ -1,3 +1,11 @@
+## Neu in 2.5.11
+
+- Rappelz Erweckung, neue Auswahl **Waffe (Lv 195)** neben „Erweckung“ und „Identifikation“, für die Höllen-Waffen. Das Fenster **Wunsch-Stats** zeigt je Waffentyp (14 Typen) alle Stats, die bei der Identifikation möglich sind, mit ihrem Bereich. Stat anhaken, Min und Max eintragen, fertig. Dazu lässt sich einstellen, wie viele Soul-Slots die Waffe mindestens haben muss.
+- Die Stats stehen in Gruppen, so wie das Spiel sie würfelt. Von „Zusatz“, „Abwehr“ oder „LP/MP/Krit.“ steht immer nur eine Zeile im Tooltip. Hakst du dort mehrere an, reicht eine davon. Beim „Effekt“ gehören die Zeilen mit „+“ zur Zeile darüber.
+- Rechts unten im Fenster steht in Klartext, wonach der Bot sucht. Änderungen gelten sofort, und jeder Waffentyp behält seine eigenen Wunsch-Stats.
+- Die Effekt-Zeile mit Prozent („Int. +8%“) ist für die Texterkennung schwer zu lesen. Der Bot erkennt den Effekt deshalb auch an seiner Nummer („[ID:700132]“) oder an den übrigen Werten.
+- Leere Slots unter „[ Next Level Effect]“ zählen jetzt auch, wenn die Überschrift sauber gelesen wurde. Vorher meldete der Bot bei solchen Waffen 0 Slots.
+
 ## Neu in 2.5.10
 
 - Rappelz Erweckung: Falscher Treffer bei „Slots“ behoben. Die Klassenzeile „Overlord:“ wird oft als „(Yerbrd:“ gelesen und zählte dann als leerer Slot – ein Item mit 2 oder 3 Slots galt so als 4-Slot-Item und der Bot hielt an. Diese Zeilen zählen nicht mehr, und Slots werden nur noch gezählt, wenn sie lückenlos unten im Tooltip stehen.

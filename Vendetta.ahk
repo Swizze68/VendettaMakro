@@ -20,11 +20,11 @@
 ;@Ahk2Exe-SetMainIcon Vendetta.ico
 ;@Ahk2Exe-SetName Vendetta
 ;@Ahk2Exe-SetDescription Vendetta
-;@Ahk2Exe-SetVersion 2.5.10
+;@Ahk2Exe-SetVersion 2.5.11
 
 ; Versionsnummer dieser Ausgabe. Beim Veroeffentlichen auf GitHub (Tag "v1.2.3")
 ; setzt der Build automatisch die passende Nummer ein.
-APPVERSION := "2.5.10"
+APPVERSION := "2.5.11"
 UPDATE_REPO := "Swizze68/VendettaMakro"
 UPDATES_PAUSED := false   ; true = keine Update-Prüfung auf GitHub
 SendMode "Event"
@@ -1280,20 +1280,23 @@ DllCall("SendMessage", "ptr", edErwLog.Hwnd, "uint", 0xC5, "ptr", 0x7FFFFFFE, "p
 
 Frame(10, 588, 96, 560, 296)
 Lbl(10, 602, 101, 90, "ZIELWERTE", "FFFFFF", 22).SetFont("s10 bold")
-Choice(10, "erwart", ["Erweckung (Awakened)", "Identifikation (4 Slots)"], 700, 100, 214, 24, "Identifikation (4 Slots)", 4)
+Choice(10, "erwart", ["Erweckung", "Identifikation", "Waffe (Lv 195)"], 700, 100, 141, 24, "Identifikation", 4)
 groups["erwart"][1].OnEvent("Click", (*) => ErwArtSwitch("Awakened"))
 groups["erwart"][2].OnEvent("Click", (*) => ErwArtSwitch("Identification"))
+groups["erwart"][3].OnEvent("Click", (*) => ErwArtSwitch("Waffe"))
 erwArt := "Identification"
 lbErwHint := Lbl(10, 604, 126, 452, "", CMUTED, 20)
 btnErwView := Btn(10, 1056, 125, 76, 21, "✎ Text", ErwViewToggle, CPANEL2, CMUTED)
 btnErwStat := Btn(10, 604, 150, 226, 28, "", ErwStatMenu, CFIELD)
 btnErwStat.Opt("+Left")
 Link(btnErwStat, Btn(10, 830, 150, 18, 28, "▾", ErwStatMenu, CFIELD, CMUTED))
-Lbl(10, 854, 150, 28, "Min", CMUTED, 28)
+erwBuild := [btnErwStat, btnErwStat.mate, Lbl(10, 854, 150, 28, "Min", CMUTED, 28)]      ; Baukasten, im Waffen-Modus versteckt
 edErwVal := Edt(10, 882, 153, 46, "")
-Lbl(10, 936, 150, 30, "Max", CMUTED, 28)
+erwBuild.Push(Lbl(10, 936, 150, 30, "Max", CMUTED, 28))
 edErwHi := Edt(10, 966, 153, 46, "")
-Btn(10, 1020, 150, 112, 28, "＋ Hinzufügen", ErwAddTarget)
+erwBuild.Push(edErwVal, edErwHi, Btn(10, 1020, 150, 112, 28, "＋ Hinzufügen", ErwAddTarget))
+btnErwWf := Btn(10, 604, 150, 528, 28, "", WfOpen, CSEL)          ; nur im Waffen-Modus
+erwWf := "", wfBusy := false
 erwText := false, erwRows := []
 lvErw := Reg(10, g.Add("ListView", Format("x604 y184 w528 h96 -Multi -Hdr -E0x200 +LV0x10000 Background{} c{}", CROW, CTXT), ["Stat", "Bereich", "Chance"]))
 lvErw.ModifyCol(1, 320), lvErw.ModifyCol(2, 96), lvErw.ModifyCol(3, "88 Right")
@@ -7243,7 +7246,9 @@ KeyLabel(k) {
 }
 
 ErwLoadUI(*) {
-    global erwArt := Erweckung.Art(), erwSaved, footKey
+    global erwArt, erwSaved, footKey
+    WfLoad()
+    erwArt := Erweckung.Art()
     ErwShowArt()
     txt := ""
     for v in Erweckung.GetList("Ablauf", "Schritt")
@@ -7538,7 +7543,7 @@ ErwLogPause(msg) {
 
 ; --- Art der Erweckung: jede Art behält ihre eigenen Ziele ---
 ErwShowArt() {
-    ChoiceClick("erwart", erwArt = "Awakened" ? "Erweckung (Awakened)" : "Identifikation (4 Slots)")
+    ChoiceClick("erwart", erwArt = "Awakened" ? "Erweckung" : erwArt = "Waffe" ? "Waffe (Lv 195)" : "Identifikation")
     ErwShowView()          ; Hinweis über der Liste hängt von der Art ab
 }
 
@@ -7549,15 +7554,29 @@ ErwArtSwitch(art) {
         SetInfo("Erst die Erweckung stoppen.")
         return
     }
-    if (art = erwArt)
+    if (art = erwArt) {
+        if (art = "Waffe")
+            WfOpen()
         return
+    }
     SetTimer(ErwAutoSave, 0)
     lines := ErwTargetLines()
-    if lines.Length
+    if (erwArt = "Waffe") {
+        WfApply()                  ; gerade Getipptes noch übernehmen
+        WfKeep()
+        if IsObject(erwWf)
+            erwWf.Hide()
+    } else if lines.Length
         Erweckung.SaveArtTargets(erwArt, sel["erwmode"], edErwMin.Value, lines)
+    WfUse(art = "Waffe")
     erwArt := art, erwUndo := ""
-    ErwApplySet(Erweckung.ArtTargets(art))
+    ErwApplySet(art = "Waffe" ? WfTargets() : Erweckung.ArtTargets(art))
     ErwShowArt()
+    if (art = "Waffe") {
+        SetInfo("Waffe: nur [Effect of Identification] wird gelesen, mit den Werten der Höllen-Waffen Lv 195.")
+        WfOpen()
+        return
+    }
     ErwSetStat(Erweckung.StatOf("Critical Power"))
     SetInfo(art = "Awakened" ? "Erweckung: nur [Awakened Bonus] wird gelesen, keine Slots. Gleiche Stats zählen zusammen (Wisdom +32 und +38 = 70)."
         : "Identifikation: nur [Effect of Identification] wird gelesen, Critical Power 3 bis 11, bis 4 Slots")
@@ -7897,6 +7916,10 @@ ErwRangesHide() {
         erwRg.Hide()
     if IsObject(erwHl)
         erwHl.Hide()
+    if IsObject(erwWf) && DllCall("IsWindowVisible", "Ptr", erwWf.Hwnd) {
+        WfApply()                  ; gerade Getipptes noch übernehmen
+        erwWf.Hide()
+    }
 }
 
 ; Min/Max-Liste der Höllen-Waffen (Lv 195) als Tabelle wie F7; nochmal oder Esc schließt
@@ -7960,6 +7983,511 @@ HlChoose(i, *) {
     SetTxt(erwHl.pick, HlPickText(t))
     SetTxt(erwHl.foot, HlFoot(t))
     ErwTableFill(erwHl.lv, t.list, t.seen)
+}
+
+; ============================================================================
+; Waffen-Modus (seit v2.5.11): Höllen-Waffen Lv 195, Seite 10 Auswahl „Waffe“. Gelesen wird die Identifikation, gewertet mit
+; den Bereichen des Waffentyps (HoelleTypes). Das Fenster „Wunsch-Stats“ zeigt je Gruppe alle möglichen Zeilen zum Anhaken
+; und schreibt daraus normale Zielzeilen: "[Zusatz] M. Ignore|M. Abw. ign. >= 480" (eine Zeile je Gruppe reicht),
+; "[Effekt:2] Int. %|Intelligenz % >= 7" (gleiche Nummer = gehört zum selben Effekt). Wertung: Lib, „Waffen-Modus“.
+; .ini: [Ziele] Waffe = Typ (leer = Modus aus), Waffentyp = zuletzt gewählter Typ, [Arten] Waffe <Typ> = Ziele je Typ.
+; ============================================================================
+WfIdx() {
+    name := Erweckung.Ini("Ziele", "Waffentyp", "1H Stab")
+    for i, t in HoelleTypes()
+        if (t.name = name)
+            return i
+    return 1
+}
+
+WfType() => HoelleTypes()[WfIdx()]
+WfKey() => "Waffe " WfType().name
+
+; Soul-Slots, die dieser Waffentyp höchstens hat
+WfSlots(t) => RegExMatch(t.name, "^(2H|Speer|Bogen|Armbrust)") ? 4 : 2
+
+; Tabelle eines Typs als flache Liste: [{grp, part, en, de, min, max, extra}]
+; grp "" = Grundwerte (immer da), part = Nummer des Effekts, extra = gehört zur Zeile darüber
+WfRows(t) {
+    out := []
+    for b in t.list {
+        f := StrSplit(b.title, " – "), grp := f.Length > 1 ? f[1] : "", nr := 0
+        for r in b.rows {
+            extra := SubStr(r.en, 1, 4) = "  + "
+            if (grp = "Effekt" && !extra)
+                nr++
+            out.Push({grp: grp, part: grp = "Effekt" ? String(nr) : "", en: LTrim(r.en, " +"), de: LTrim(r.de, " +"), min: r.min, max: r.max, extra: extra})
+        }
+    }
+    return out
+}
+
+; Effekt-Gruppe eines Waffentyps in den Spieldateien (RandomItemOptionResource)
+WfEffGroup(t) => t.name = "1H Stab" ? 372 : t.name = "2H Stab" ? 371 : t.name = "Schild (Spiegel)" ? 380 : t.name = "Schild" ? 375
+    : t.name = "Dolch" || SubStr(t.name, 1, 2) = "1H" ? 370 : 369
+
+; Nummer und Werte aller Effekte eines Waffentyps: Map("700132" -> [["Int.", 48], ["Int. %", 8]]). Steht hinter dem Effekt
+; die Nummer ("[ID:700132]"), ist er damit eindeutig, auch wenn die Texterkennung "+8%" nicht lesen kann.
+WfEffects(t) {
+    static e := ""
+    if !IsObject(e) {
+        e := Map()
+        e[369] := "700001:Strength=40|Vitality=40|HP Regen %=50;700002:P. Atk %=4|Strength=100;700003:Critical Rate=10|Strength=50|Atk Spd=6;700004:All Stats=20;"
+            . "700005:Dexterity %=6;700006:Dexterity %=4|Agility %=4|Agility+Dexterity=50;700014:Strength=44|Vitality=44|HP Regen %=55;700015:P. Atk %=5|Strength=110;"
+            . "700016:Critical Rate=11|Strength=55|Atk Spd=6.6;700017:All Stats=22;700018:Dexterity %=7;700019:Dexterity %=5|Agility %=5|Agility+Dexterity=55;"
+            . "700027:Strength=48|Vitality=48|HP Regen %=60;700028:P. Atk %=6|Strength=120;700029:Critical Rate=12|Strength=60|Atk Spd=7.2;700030:All Stats=24;"
+            . "700031:Dexterity %=8;700032:Dexterity %=6|Agility %=6|Agility+Dexterity=60"
+        e[370] := "700008:Strength=20|Vitality=20|HP Regen %=25;700009:Strength+Int.=15|M. Atk %=2|P. Atk %=1;700010:All Stats=12;"
+            . "700012:Critical Rate=5|Strength=25|Atk Spd=3;700021:Strength=22|Vitality=22|HP Regen %=27;700022:Strength+Int.=16.5|M. Atk %=3|P. Atk %=2;"
+            . "700023:All Stats=13.2;700025:Critical Rate=5.5|Strength=27.5|Atk Spd=3.3;700034:Strength=24|Vitality=24|HP Regen %=30;"
+            . "700035:Strength+Int.=18|M. Atk %=4|P. Atk %=3;700036:All Stats=14.4;700038:Critical Rate=6|Strength=30|Atk Spd=3.6"
+        e[371] := "700007:Int.=70|MP Regen %=40;700020:Int.=77|MP Regen %=44;700033:Int.=84|MP Regen %=48"
+        e[372] := "700011:Int.=35|MP Regen %=20;700013:Int.=35|Int. %=4;700024:Int.=38.5|MP Regen %=22;700026:Int.=38.5|Int. %=5;700037:Int.=42|MP Regen %=24;"
+            . "700039:Int.=42|Int. %=6;700130:Int.=46|Int. %=7;700132:Int.=48|Int. %=8;701037:Int.=46.2|MP Regen %=26;701038:Int.=50.8|MP Regen %=28"
+        e[375] := "700134:Strength=20|Vitality=20|HP Regen %=25;700135:Strength+Int.=15|M. Atk %=2|P. Atk %=1;700136:All Stats=12;"
+            . "700137:Critical Rate=5|Strength=25|Atk Spd=3;700138:Strength=22|Vitality=22|HP Regen %=27;700139:Strength+Int.=16.5|M. Atk %=3|P. Atk %=2;"
+            . "700140:All Stats=13.2;700141:Critical Rate=5.5|Strength=27.5|Atk Spd=3.3;700142:Strength=24|Vitality=24|HP Regen %=30;"
+            . "700143:Strength+Int.=18|M. Atk %=4|P. Atk %=3;700144:All Stats=14.4;700145:Critical Rate=6|Strength=30|Atk Spd=3.6"
+        e[380] := "700011:Int.=35|MP Regen %=20;700013:Int.=35|Int. %=4;700024:Int.=38.5|MP Regen %=22;700026:Int.=38.5|Int. %=5;700037:Int.=42|MP Regen %=24;"
+            . "700039:Int.=42|Int. %=6;700124:Int.=40|Int. %=4;700125:Int.=40|Wisdom %=4|M. Atk %=1;700126:Int.=42|Int. %=5;700127:Int.=42|Wisdom %=5|M. Atk %=2;"
+            . "700128:Int.=44|Int. %=6;700129:Int.=44|Wisdom %=6|M. Atk %=3;700130:Int.=46|Int. %=7;700131:Int.=46|Wisdom %=7|M. Atk %=4;700132:Int.=48|Int. %=8;"
+            . "700133:Int.=48|Wisdom %=8|M. Atk %=5;700313:Int.=35|Wisdom %=4;700326:Int.=38.5|Wisdom %=5;700339:Int.=42|Wisdom %=6"
+    }
+    out := Map()
+    for one in StrSplit(e[WfEffGroup(t)], ";") {
+        f := StrSplit(one, ":"), vals := []
+        for p in StrSplit(f[2], "|")
+            k := StrSplit(p, "="), vals.Push([k[1], Number(k[2])])
+        out[f[1]] := vals
+    }
+    return out
+}
+
+; Waffen-Modus in der Lib an- oder ausschalten
+WfUse(on) {
+    t := WfType()
+    Erweckung.SetWeapon(on ? t.name : "", WfSlots(t), on ? WfRows(t) : "", on ? WfEffects(t) : "")
+}
+
+; beim Laden der Seite: Stand aus der .ini
+WfLoad() {
+    name := Erweckung.Ini("Ziele", "Waffe", "")
+    if (name != "" && name != Erweckung.Ini("Ziele", "Waffentyp", ""))
+        IniWrite(name, Erweckung.IniPath, "Ziele", "Waffentyp")
+    if !IsObject(Erweckung.Weapon) || name != Erweckung.Weapon.name
+        WfUse(name != "")
+}
+
+; gespeicherte Ziele dieses Waffentyps, sonst ein Startwert (Angriff bei 80 %)
+WfTargets() {
+    s := Erweckung.ParseSet("", IniRead(Erweckung.IniPath, "Arten", WfKey(), ""))
+    if IsObject(s) && s.targets.Length
+        return s
+    r := WfRows(WfType())[1]
+    return {mode: "alle", min: 2, targets: [WfLine(r, WfHint(r), r.max)]}
+}
+
+; Vorschlag für Min: 80 % des Bereichs, rund
+WfHint(r) {
+    span := r.max - r.min, stp := span >= 100 ? 10 : span >= 12 ? 1 : span >= 2 ? 0.5 : 0.1
+    v := Round(Round((r.min + span * 0.8) / stp) * stp, 1)
+    return Max(r.min, Min(r.max, v))
+}
+
+; Zielzeile zu einer Tabellenzeile
+WfLine(r, lo, hi, must := false) {
+    f := (v) => Format("{:g}", v)
+    return (must ? "!" : "") (r.grp = "" ? "" : "[" r.grp (r.part = "" ? "" : ":" r.part) "] ") r.en "|" r.de " "
+        . (hi >= r.max ? ">= " f(lo) : lo = hi ? "= " f(lo) : "= " f(lo) "-" f(hi))
+}
+
+; Tabellenzeile zu einer zerlegten Zielzeile ("" = keine)
+WfFind(p, rows) {
+    en := Trim(StrSplit(p.name, "|")[1])
+    for r in rows
+        if (r.en = en && r.grp = p.grp && (p.part = "" || r.part = p.part))
+            return r
+    return ""
+}
+
+; [Text, Bereich] für die Zielliste auf Seite 10, "" = keine Waffen-Zeile
+WfRowText(p) {
+    if !(erwArt = "Waffe" && IsObject(Erweckung.Weapon))
+        return ""
+    r := WfFind(p, Erweckung.Weapon.rows)
+    if !IsObject(r)
+        return ""
+    hi := p.op = "bis" ? p.max : p.op = ">=" ? Max(r.max, p.val) : p.val, lo := p.op = "<=" ? r.min : p.val
+    return [(r.grp = "" ? "" : r.grp (r.part = "" ? "" : " " r.part) ":  ") r.en "  ·  " r.de
+        , lo = hi ? ErwShort(lo) : ErwShort(lo) " - " ErwShort(hi)]
+}
+
+; ------------------------------------------------------------------ Fenster „Wunsch-Stats“
+WfOpen(*) {
+    global erwWf
+    if Erweckung.Running {
+        SetInfo("Die Wunsch-Stats lassen sich erst nach dem Lauf ändern.")
+        return
+    }
+    if erwArt != "Waffe"
+        return
+    if IsObject(erwWf) && erwWf.typ = WfType().name && DllCall("IsWindowVisible", "Ptr", erwWf.Hwnd) {
+        try WinActivate(erwWf)
+        return
+    }
+    if !IsObject(erwWf) || erwWf.typ != WfType().name
+        WfRebuild()
+    WfSync()
+    WfShow(erwWf)
+}
+
+; mitten über dem Hauptfenster, immer ganz auf dem Bildschirm
+WfShow(w) {
+    w.Show("AutoSize Hide")
+    WinGetPos(&gx, &gy, &gw, &gh, g)
+    WinGetPos(, , &ww, &wh, w)
+    if w.HasOwnProp("at")
+        x := w.at[1], y := w.at[2]
+    else
+        x := gx + (gw - ww) // 2, y := gy + (gh - wh) // 2
+    if (mon := ErwMonOf(gx + gw // 2, gy + gh // 2)) {
+        MonitorGetWorkArea(mon, &mL, &mT, &mR, &mB)
+        x := Max(mL, Min(x, mR - ww)), y := Max(mT, Min(y, mB - wh))
+    }
+    w.Show("x" x " y" y " AutoSize")
+}
+
+; Fenster (neu) bauen: jeder Waffentyp hat andere Zeilen
+WfRebuild() {
+    global erwWf
+    was := ""
+    if IsObject(erwWf) {
+        if DllCall("IsWindowVisible", "Ptr", erwWf.Hwnd) {
+            WinGetPos(&x, &y, , , erwWf)
+            was := [x, y]
+        }
+        for h in erwWf.hot {
+            if hotMap.Has(h)
+                hotMap.Delete(h)
+            if tips.Has(h)
+                tips.Delete(h)
+        }
+        erwWf.Destroy()
+    }
+    erwWf := WfBuild("+Owner" g.Hwnd)
+    if IsObject(was)
+        erwWf.at := was
+    return IsObject(was)
+}
+
+WfBuild(opt) {
+    t := WfType(), colW := 514
+    w := Gui(opt " -MinimizeBox -MaximizeBox", "Vendetta Wunsch-Stats")
+    w.typ := t.name, w.hot := [], w.lines := [], w.more := []
+    w.BackColor := CBG
+    w.SetFont("s10 c" CTXT, "Segoe UI")
+    w.MarginX := 14, w.MarginY := 12
+    Txt(x, y, wd, h, s, fg := "", bg := "", o := "") => w.Add("Text", Format("x{} y{} w{} h{} +0x200 {} c{} Background{}", x, y, wd, h, o, fg = "" ? CTXT : fg, bg = "" ? CBG : bg), StrReplace(s, "&", "&&"))
+    Knob(x, y, wd, h, s, fn, bg := "", o := "Center", fg := "") {
+        c := Txt(x, y, wd, h, s, fg, bg = "" ? CPANEL2 : bg, "+0x100 " o)
+        c.bg := bg = "" ? CPANEL2 : bg
+        hotMap[c.Hwnd] := c, w.hot.Push(c.Hwnd)
+        c.OnEvent("Click", fn)
+        return c
+    }
+    Fld(x, y, wd) {
+        c := w.Add("Edit", Format("x{} y{} w{} h22 Center -E0x200 +Border c{} Background{}", x, y, wd, CTXT, CEDIT))
+        DarkCtl(c)
+        return c
+    }
+    Txt(14, 8, 600, 26, "WUNSCH-STATS  ·  HÖLLEN-WAFFEN (LV 195)", "FFFFFF").SetFont("s11 bold")
+    w.pick := Knob(14, 40, 514, 30, "  Waffe:  " t.name "  –  " t.item "   ▾", (*) => WfMenu().Show(), CFIELD, "")
+    Tip(w.pick, "Waffentyp wählen. Jeder Typ behält seine eigenen Wunsch-Stats.")
+    ok := t.tips > 0
+    Txt(540, 40, 300, 30, ok ? "✓  an " t.tips (t.tips = 1 ? " Tooltip" : " Tooltips") " geprüft" : "Werte vermutet, noch kein Tooltip", ok ? CGREEN : CYELLOW)
+    Txt(868, 40, 130, 30, "Min. Soul-Slots", CMUTED, , "Right")
+    w.slots := Fld(1008, 44, 46)
+    w.slots.OnEvent("Change", (*) => WfTouch())
+    w.sMax := WfSlots(t), w.slotN := 0
+    Tip(w.slots, "So viele leere Slots muss die Waffe mindestens haben. 0 = egal, höchstens " w.sMax ".")
+    ; Karten: links alle Gruppen, rechts der Effekt und was daraus gesucht wird
+    note := Map("", "immer da – jeder Haken muss passen", "Effekt", "nur einer davon – mehrere Effekte = einer reicht")
+    all := WfRows(t), x := 14, y := 82, yR := 82
+    for b in t.list {
+        f := StrSplit(b.title, " – "), grp := f.Length > 1 ? f[1] : "", mine := []
+        for r in all
+            if (r.grp = grp)
+                mine.Push(r)
+        right := grp = "Effekt"
+        cx := right ? x + colW + 12 : x, cy := right ? yR : y, gaps := 0
+        for i, r in mine
+            gaps += (right && i > 1 && !r.extra) ? 7 : 0
+        ch := 32 + mine.Length * 25 + gaps + 8
+        w.Add("Text", Format("x{} y{} w{} h{} Background{}", cx, cy, colW, ch, CROW))
+        w.SetFont("s9 bold")
+        head := Txt(cx + 10, cy + 4, 90, 24, f[1], "FFFFFF", CROW)
+        w.SetFont("s9 norm")
+        Txt(cx + 100, cy + 4, 290, 24, note.Has(grp) ? note[grp] : "nur eine Zeile davon – ein Haken reicht", CMUTED, CROW)
+        Txt(cx + 396, cy + 4, 52, 24, "Min", CMUTED, CROW, "Center")
+        Txt(cx + 454, cy + 4, 52, 24, "Max", CMUTED, CROW, "Center")
+        ry := cy + 32
+        for i, r in mine {
+            if (right && i > 1 && !r.extra) {
+                w.Add("Text", Format("x{} y{} w{} h1 Background{}", cx + 10, ry + 2, colW - 20, CBORD))
+                ry += 7
+            }
+            o := {r: r, on: false, must: false, line: ""}
+            o.lbl := (r.extra ? "     +  " : "  ") r.de "  ·  " r.en
+            o.box := Knob(cx + 8, ry, 270, 23, "☐" o.lbl, WfTick.Bind(o), CROW, "")
+            Txt(cx + 282, ry, 106, 23, ErwNum(r.min) " – " ErwNum(r.max), CMUTED, CROW, "Right")
+            o.lo := Fld(cx + 396, ry, 52), o.hi := Fld(cx + 454, ry, 52)
+            o.lo.OnEvent("Change", WfTyped.Bind(o)), o.hi.OnEvent("Change", WfTyped.Bind(o))
+            w.lines.Push(o)
+            ry += 25
+        }
+        if right
+            yR := cy + ch + 10
+        else
+            y := cy + ch + 10
+    }
+    ; was daraus gesucht wird
+    hSum := Max(120, y - 10 - yR), cx := x + colW + 12
+    w.Add("Text", Format("x{} y{} w{} h{} Background{}", cx, yR, colW, hSum, CROW))
+    w.SetFont("s9 bold")
+    Txt(cx + 10, yR + 4, 200, 24, "So wird gesucht", "FFFFFF", CROW)
+    w.SetFont("s9 norm")
+    w.sum := w.Add("Text", Format("x{} y{} w{} h{} c{} Background{}", cx + 10, yR + 32, colW - 20, hSum - 40, CTXT, CROW))
+    yB := Max(y, yR + hSum + 10)
+    w.SetFont("s10 norm")
+    Knob(14, yB, 170, 32, "Alle abwählen", (*) => WfNone(), , , CREDTXT)
+    Txt(196, yB, 600, 32, "Änderungen gelten sofort und stehen in der Zielliste.", CMUTED)
+    Knob(884, yB, 170, 32, "Fertig", (*) => w.Hide(), CACC, , "04262C").SetFont("bold")
+    w.OnEvent("Escape", (*) => w.Hide())
+    w.OnEvent("Close", (*) => w.Hide())
+    DarkTitle(w.Hwnd)
+    return w
+}
+
+; Menü der Waffentypen, wie bei der Min/Max-Liste
+WfMenu() {
+    m := Menu(), cur := WfIdx()
+    for i, t in HoelleTypes() {
+        if t.sep
+            m.Add()
+        m.Add(HlLabel(t), WfSwitch.Bind(i))
+        if (i = cur)
+            m.Check(HlLabel(t))
+    }
+    return m
+}
+
+; anderer Waffentyp: seine eigenen Ziele laden, Fenster neu bauen
+WfSwitch(i, *) {
+    global erwUndo
+    if Erweckung.Running {
+        SetInfo("Erst die Erweckung stoppen.")
+        return
+    }
+    if (i = WfIdx())
+        return
+    SetTimer(WfApply, 0)
+    WfKeep()
+    IniWrite(HoelleTypes()[i].name, Erweckung.IniPath, "Ziele", "Waffentyp")
+    WfUse(true)
+    erwUndo := ""
+    ErwApplySet(WfTargets())
+    ErwShowArt()
+    if IsObject(erwWf) && WfRebuild() {
+        WfSync()
+        WfShow(erwWf)
+    }
+    SetInfo("Waffe: " WfType().name " (" WfType().item ")")
+}
+
+; Ziele des gewählten Typs für später merken
+WfKeep() {
+    lines := ErwTargetLines()
+    if lines.Length
+        Erweckung.SaveArtTargets(WfKey(), sel["erwmode"], edErwMin.Value, lines)
+}
+
+; Haken setzen oder wegnehmen
+WfTick(o, *) {
+    WfSet(o, !o.on)
+    WfApply()
+}
+
+; on = Haken; ohne Werte kommt der Vorschlag in die Felder
+WfSet(o, on, lo := "", hi := "") {
+    global wfBusy
+    o.on := on
+    wfBusy := true
+    lo := !on ? "" : lo != "" ? lo : WfHint(o.r), hi := !on ? "" : hi != "" ? hi : o.r.max
+    if (o.lo.Value != ErwPlain(lo))
+        o.lo.Value := ErwPlain(lo)
+    if (o.hi.Value != ErwPlain(hi))
+        o.hi.Value := ErwPlain(hi)
+    wfBusy := false
+    SetTxt(o.box, StrReplace((on ? "☑" : "☐") o.lbl, "&", "&&"))
+    SetColor(o.box, on ? CSEL : CROW, on ? "FFFFFF" : CTXT)
+    WfRed(o, false)
+}
+
+; Feld geändert: tippen setzt auch den Haken
+WfTyped(o, *) {
+    if wfBusy
+        return
+    if (!o.on && Trim(o.lo.Value o.hi.Value) != "") {
+        o.on := true
+        SetTxt(o.box, StrReplace("☑" o.lbl, "&", "&&"))
+        SetColor(o.box, CSEL, "FFFFFF")
+    }
+    WfTouch()
+}
+
+WfTouch() {
+    if !wfBusy
+        SetTimer(WfApply, -500)
+}
+
+; ungültige Eingabe rot
+WfRed(o, bad) {
+    o.lo.SetFont("c" (bad ? CREDTXT : CTXT)), o.hi.SetFont("c" (bad ? CREDTXT : CTXT))
+}
+
+; Zahl aus einem Feld: "14,5" und "14.5" = 14,5, "1.300" = 1300 (drei Nachkommastellen gibt es nicht). "" = leer, "x" = ungültig
+WfNum(s) {
+    s := RegExReplace(StrReplace(Trim(s), ",", "."), "^(\d{1,3})\.(\d{3})(\.\d+)?$", "$1$2$3")
+    return s = "" ? "" : IsNumber(s) && s >= 0 ? Number(s) : "x"
+}
+
+; Haken und Felder -> Zielzeilen
+WfApply() {
+    global wfBusy
+    SetTimer(WfApply, 0)
+    w := erwWf
+    if !IsObject(w) || Erweckung.Running || erwArt != "Waffe"
+        return
+    out := [], bad := ""
+    for o in w.lines {
+        if !o.on {
+            o.line := ""
+            continue
+        }
+        r := o.r, lo := WfNum(o.lo.Value), hi := WfNum(o.hi.Value)
+        why := lo = "x" || hi = "x" ? "bitte eine Zahl eintragen" : lo != "" && lo > r.max ? "geht nur bis " ErwNum(r.max)
+            : hi != "" && hi < r.min ? "fängt erst bei " ErwNum(r.min) " an" : lo != "" && hi != "" && lo > hi ? "Min ist größer als Max" : ""
+        WfRed(o, why != "")
+        if (why = "")
+            o.line := WfLine(r, lo = "" ? r.min : lo, hi = "" ? r.max : hi, o.must)
+        else
+            bad := r.de ": " why
+        if (o.line != "")                       ; ungültig: so lange gilt die letzte gültige Eingabe
+            out.Push(o.line)
+    }
+    n := WfNum(w.slots.Value)
+    sBad := n = "x" || (n != "" && (n != Integer(n) || n > w.sMax))
+    w.slots.SetFont("c" (sBad ? CREDTXT : CTXT))
+    if sBad
+        bad := "Soul-Slots: 0 bis " w.sMax
+    else
+        w.slotN := n = "" ? 0 : Integer(n)
+    if (w.slotN > 0)
+        out.Push("Slots >= " w.slotN)
+    for l in w.more
+        out.Push(l)
+    if (Erweckung.List(out, "`n") != Erweckung.List(ErwTargetLines(), "`n")) {
+        ErwRemember()
+        wfBusy := true
+        try ErwSetLines(out)
+        wfBusy := false
+        ErwCommit(out.Length ? "Wunsch-Stats gespeichert" : "")
+    }
+    WfSum(bad)
+}
+
+; Zielzeilen -> Haken und Felder (beim Öffnen, nach Rückgängig, Entfernen, Leeren)
+WfSync() {
+    global wfBusy
+    w := erwWf
+    if !IsObject(w) || w.typ != WfType().name
+        return
+    SetTimer(WfApply, 0)
+    got := Map(), more := [], n := 0
+    for l in ErwTargetLines() {
+        p := Erweckung.SplitLine(ErwBare(l)), hit := ""
+        if IsObject(p) {
+            s := Erweckung.StatOf(StrSplit(p.name, "|")[1])
+            if (IsObject(s) && s.en = "Slots" && p.op = ">=" && n = 0) {
+                n := Integer(p.val)
+                continue
+            }
+            r := p.op = "<=" ? "" : WfFind(p, Erweckung.Weapon.rows)
+            if IsObject(r)
+                for o in w.lines
+                    if (o.r.en = r.en && o.r.grp = r.grp && o.r.part = r.part && !got.Has(o))
+                        hit := o
+        }
+        if !IsObject(hit) {
+            more.Push(l)                       ; von Hand geschriebene Zeile: bleibt, wie sie ist
+            continue
+        }
+        got[hit] := 1, hit.must := ErwIsMust(l), hit.line := l
+        WfSet(hit, true, p.val, p.op = "bis" ? p.max : p.op = "=" ? p.val : hit.r.max)
+    }
+    for o in w.lines
+        if !got.Has(o) {
+            o.must := false, o.line := ""
+            if (o.on || o.lo.Value != "" || o.hi.Value != "")
+                WfSet(o, false)
+        }
+    w.more := more
+    wfBusy := true, w.slotN := n
+    if (w.slots.Value != String(n))
+        w.slots.Value := n
+    w.slots.SetFont("c" CTXT)
+    wfBusy := false
+    WfSum()
+}
+
+WfNone() {
+    global wfBusy
+    for o in erwWf.lines
+        if o.on
+            WfSet(o, false)
+    erwWf.more := []
+    wfBusy := true
+    erwWf.slots.Value := 0
+    wfBusy := false
+    WfApply()
+}
+
+; Klartext: was der Bot sucht
+WfSum(bad := "") {
+    txt := ""
+    if !erwRows.Length
+        txt := "Noch nichts angehakt. Zum Starten mindestens eine Zeile wählen."
+    else
+        try {
+            tg_ := Erweckung.ReadTargets(), any := sel["erwmode"] = "mindestens"
+            for u in Erweckung.Units(tg_) {
+                one := ""
+                for p in u.parts {
+                    s := ""
+                    for i in p
+                        s .= (s = "" ? "" : "  +  ") Erweckung.GoalShort(tg_[i])
+                    one .= (one = "" ? "" : "   oder   ") s
+                }
+                txt .= (txt = "" ? "" : "`n") (u.grp = "" ? "•  " : "•  " u.grp ":  ") one
+            }
+            txt := (any ? "Anhalten, sobald mindestens " edErwMin.Value " davon passen:" : "Anhalten, wenn alles davon passt:") "`n" txt
+            if (m := Erweckung.CheckTargets(tg_)) != ""
+                bad := bad = "" ? m : bad
+        }
+    if bad != ""
+        txt := "⚠  " bad "`n`n" txt
+    SetTxt(erwWf.sum, StrReplace(txt, "&", "&&"))
+    erwWf.sum.SetFont("c" (bad != "" ? CYELLOW : CTXT))
 }
 
 ; Min/Max-Liste der Höllen-Waffen (Lv 195) je Waffentyp für das Fenster Shift+F7, Tabellen wie Erweckung.RangeList().
@@ -8290,6 +8818,8 @@ ErwSetLines(arr) {
         txt .= l "`r`n"
     edErwTargets.Value := txt
     ErwShowLines()
+    if (!wfBusy && erwArt = "Waffe" && IsObject(erwWf) && DllCall("IsWindowVisible", "Ptr", erwWf.Hwnd))
+        WfSync()                   ; Rückgängig, Entfernen, Leeren: Haken nachziehen
 }
 
 ; Ziele aus der .ini. Früher ausgeschaltete Zeilen (standen nur unter „Liste“) entfallen, gesucht wurden sie ohnehin nicht.
@@ -8309,6 +8839,8 @@ ErwRowText(line) {
     p := Erweckung.SplitLine(ErwBare(line)), must := ErwIsMust(line) ? "!  " : ""
     if !IsObject(p)
         return [must ErwBare(line), "ungültig"]
+    if IsObject(wt := WfRowText(p))
+        return [must wt[1], wt[2]]
     if IsObject(sk := Erweckung.SkillNames(p.name)) {
         txt := ""
         for n in sk
@@ -8352,8 +8884,14 @@ ErwShowView() {
     if curPage != 10
         return
     lvErw.Visible := !erwText, edErwTargets.Visible := erwText
+    for c in erwBuild
+        c.Visible := erwArt != "Waffe"
+    btnErwWf.Visible := erwArt = "Waffe"
+    if (erwArt = "Waffe")
+        SetTxt(btnErwWf, "☰  Wunsch-Stats wählen   ·   " WfType().name " (" WfType().item ")")
     SetTxt(btnErwView, erwText ? "☰ Liste" : "✎ Text")
     SetTxt(lbErwHint, erwText ? "Zeile:  Name >= 8   oder   Name = 9-11   ·   ! davor = Pflicht"
+        : erwArt = "Waffe" ? "Zeilen mit Gruppe davor (Zusatz, Abwehr …): eine je Gruppe reicht"
         : erwArt = "Awakened" ? "Gleiche Stats zählen zusammen  ·  Zeile anklicken = Min/Max ändern" : "Zeile anklicken = Min/Max ändern   ·   Rechtsklick = mehr")
 }
 
@@ -8394,7 +8932,9 @@ ErwRowMenu(c, row, *) {
 ErwBuildRowMenu(row) {
     l := erwRows[row], m := Menu(), s := ErwLineStat(l)
     m.Add(ErwIsMust(l) ? "Nicht mehr Pflicht" : "Pflicht  (!)", (*) => ErwRowMust(row))
-    if IsObject(s) && IsObject(r := Erweckung.Span(s, erwArt))
+    if erwArt = "Waffe"
+        m.Add("Wunsch-Stats öffnen", WfOpen)
+    else if IsObject(s) && IsObject(r := Erweckung.Span(s, erwArt))
         m.Add("Ganzer Bereich  " ErwNum(r[1]) " - " ErwNum(r[2]), (*) => ErwRowFull(row))
     m.Add()
     m.Add("Entfernen", (*) => ErwRemoveRow())
@@ -8455,6 +8995,10 @@ ErwChangeRow(row, s, lo, hi) {
 
 ; angeklickte Zeile in die Felder holen
 ErwPickRow(row) {
+    if erwArt = "Waffe" {
+        SetInfo("Ändern mit „Ändern“ oder oben über „Wunsch-Stats wählen“.")
+        return
+    }
     l := erwRows[row], s := ErwLineStat(l), p := Erweckung.SplitLine(ErwBare(l))
     if !IsObject(s) || !IsObject(p) {
         SetInfo("Diese Zeile lässt sich unter „Text“ ändern.")
@@ -8518,6 +9062,10 @@ ErwAddTarget(*) {
 
 ; Min/Max der angeklickten Zeile ändern
 ErwChangeTarget(*) {
+    if erwArt = "Waffe" {
+        WfOpen()
+        return
+    }
     if !(row := ErwNeedRow())
         return
     s := ErwLineStat(erwRows[row])
@@ -8691,6 +9239,14 @@ ErwChModel(it) {
 ; alles neu rechnen und anzeigen
 ErwChUpdate() {
     global erwChRes
+    if erwArt = "Waffe" {
+        erwChRes := "", erwChCol.Clear()
+        Loop lvErw.GetCount()
+            lvErw.Modify(A_Index, "Col3", "")
+        ErwChText("Chance:  für Waffen noch keine Berechnung")
+        ErwChFill()
+        return
+    }
     sel_ := ErwChItem(), it := sel_.it, erwChRes := ""
     ErwChance.pending := false
     erwChCol.Clear()
@@ -8877,8 +9433,8 @@ ErwChFill() {
     lvc.Opt("-Redraw"), lvc.Delete()
     Row(label, p, wait := false) => lvc.Add(, label, wait ? "…" : ErwOdds(p), wait || p <= 0 ? "–" : ErwDur(r.it.pace / p), wait || p <= 0 ? "–" : ErwDur(r.it.pace * Log(0.1) / Log(1 - Min(p, 0.999))))
     if !IsObject(r) {
-        w.item.Text := "noch zu wenig Würfe"
-        w.note.Text := "Gerechnet wird mit deinen eigenen Protokollen im Log-Ordner, sobald es mit einem Item " ErwChance.MINTHROWS " Würfe gibt."
+        w.item.Text := erwArt = "Waffe" ? "Waffen" : "noch zu wenig Würfe"
+        w.note.Text := erwArt = "Waffe" ? "Für die Höllen-Waffen gibt es noch keine Protokolle, aus denen sich eine Chance rechnen lässt." : "Gerechnet wird mit deinen eigenen Protokollen im Log-Ordner, sobald es mit einem Item " ErwChance.MINTHROWS " Würfe gibt."
         lvc.Opt("+Redraw")
         return
     }
@@ -9020,8 +9576,8 @@ class ErwChance {
             raw := StrReplace(FileRead(Erweckung.LogDir "\" name, "UTF-8"), "`r")
         } catch
             return
-        ident := !InStr(SubStr(raw, 1, 80), "Awakened")
-        this.part := {name: name, size: size, ident: ident, i: 0, throws: [], blocks: StrSplit(RegExReplace(raw, "`n(?=\[\d+\] )", Chr(1)), Chr(1))}
+        ident := !InStr(SubStr(raw, 1, 80), "Awakened"), wpn := RegExMatch(SubStr(raw, 1, 80), "^\W*Waffe / Weapon") > 0
+        this.part := {name: name, size: size, ident: ident, wpn: wpn, i: 0, throws: [], blocks: wpn ? [] : StrSplit(RegExReplace(raw, "`n(?=\[\d+\] )", Chr(1)), Chr(1))}
     }
 
     static Finish(p) {
@@ -9030,7 +9586,7 @@ class ErwChance {
             try secs := DateDiff(FileGetTime(Erweckung.LogDir "\" p.name, "M"), m[1] m[2], "Seconds")
         if n < 5 || secs / n < 1 || secs / n > 15          ; Pausen und kurze Läufe verfälschen das Tempo
             secs := 0
-        this.files[p.name] := {size: p.size, art: p.ident ? "Identification" : "Awakened", secs: secs, throws: p.throws, mid: this.Middle(p.throws)}
+        this.files[p.name] := {size: p.size, art: p.wpn ? "Waffe" : p.ident ? "Identification" : "Awakened", secs: secs, throws: p.throws, mid: this.Middle(p.throws)}
         this.dirty := true, this.rev++
     }
 
@@ -9707,6 +10263,8 @@ UiTips() {
     ; Erweckung
     Tip(groups["erwart"][1], "Liest nur [Awakened Bonus]: keine Slots, Critical Power bis 15 und mehr. Kommt ein Stat mehrmals vor, zählt die Summe.")
     Tip(groups["erwart"][2], "Liest nur [Effect of Identification]: 2 bis 4 Slots, Critical Power 3 bis 11.")
+    Tip(groups["erwart"][3], "Höllen-Waffen Lv 195: Wunsch-Stats je Waffentyp anhaken, mit den möglichen Werten.`nNochmal klicken öffnet die Auswahl.")
+    Tip(btnErwWf, "Waffentyp wählen und Stats anhaken. Je Gruppe reicht eine Zeile.")
     Tip(groups["erwmode"][1], "Hält erst an, wenn alle Ziele passen.")
     Tip(groups["erwmode"][2], "Hält an, sobald so viele Ziele passen. Pflichtziele (!) müssen immer passen.")
     Tip(tg["erwinf"], "Rollt bis zum Treffer, bis die Steine leer sind oder du stoppst.")
@@ -10155,9 +10713,12 @@ OvUpdate() {
         ovErwP.Value := v
     SetTxt(ovErwB, IsObject(erwBest) ? (run ? "Bester Wurf: " : "Bester Wurf im letzten Lauf: ") erwBest.text "   (Wurf " erwBest.no ")" : "Bester Wurf: noch keiner")
     goal := ""
-    for l in erwRows
-        if IsObject(t := ErwGoal(l))
-            goal .= (goal = "" ? "" : ", ") Erweckung.GoalShort(t)
+    if erwArt = "Waffe"
+        goal := OvWfGoal()
+    else
+        for l in erwRows
+            if IsObject(t := ErwGoal(l))
+                goal .= (goal = "" ? "" : ", ") Erweckung.GoalShort(t)
     SetTxt(ovErwG, goal = "" ? "Kein Ziel eingetragen" : "Gesucht: " goal)
     st := StrSplit(lbErwStatus.Text, "`n", "`r")[1]
     SetTxt(ovErwS, st)
@@ -10192,6 +10753,17 @@ OvUpdate() {
         SetTxt(o.unit, rowUnit[i].Text)
 }
 
+; gesuchte Waffen-Stats mit ihren Gruppen (gemerkt, die Übersicht fragt zehnmal je Sekunde)
+OvWfGoal() {
+    static was := "", txt := ""
+    if (was == edErwTargets.Value)
+        return txt
+    was := edErwTargets.Value, txt := ""
+    if erwRows.Length
+        try txt := Erweckung.List(Erweckung.GoalList(Erweckung.ReadTargets()), ", ")
+    return txt
+}
+
 ; Felder aus der gewählten Instanz füllen
 OvKeysLoad() {
     global ovSync
@@ -10223,16 +10795,22 @@ OvKeyChange(i, f, ctrl, *) {
 ; ------------------------------------------------------------------ bester Wurf des Laufs
 ErwThrow(no, e, texts) {
     global erwBest
-    score := 0, txt := ""
+    score := 0, txt := "", grpBest := Map()
     for x in e.goals {
-        t := x.t, v := RegExMatch(x.show, "-?\d+(\.\d+)?", &m) ? Number(m[0]) : ""
+        if x.HasOwnProp("skip") && x.skip
+            continue
+        t := x.t, v := RegExMatch(x.show, "-?\d+(\.\d+)?", &m) ? Number(m[0]) : "", pts := 0
         if x.state = "hit"
-            score += 10
+            pts := 10
         else if v != "" && x.state != "none" && t.op != "<=" {
-            lo := IsObject(t.stat) && IsObject(s := Erweckung.Span(t.stat, erwArt)) ? s[1] : 0
+            lo := t.HasOwnProp("wpn") && IsObject(t.wpn.own) ? t.wpn.own[1] : IsObject(t.stat) && IsObject(s := Erweckung.Span(t.stat, erwArt)) ? s[1] : 0
             if t.val > lo
-                score += Max(0, Min(0.99, (v - lo) / (t.val - lo)))
+                pts := Max(0, Min(0.99, (v - lo) / (t.val - lo)))
         }
+        if (Erweckung.Grp(t) = "")
+            score += pts
+        else if (pts > grpBest.Get(t.grp, 0))          ; je Gruppe zählt nur die beste Zeile
+            score += pts - grpBest.Get(t.grp, 0), grpBest[t.grp] := pts
         if x.state = "none" || (v = "" && !IsObject(t.skills)) || (IsObject(t.skills) && x.state != "hit")
             continue
         txt .= (txt = "" ? "" : ", ") (Erweckung.IsSlotTarget(t) ? v " Slots" : IsObject(t.skills) ? x.show : Erweckung.GoalName(t) " " StrReplace(x.show, "?"))
