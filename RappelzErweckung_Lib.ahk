@@ -64,6 +64,8 @@ class Erweckung {
     static OnThrow := ""                ; jeder gewertete Wurf (Nummer, Ergebnis, Lesungen), nur zur Anzeige
     static OnFail := ""                 ; Fehler, die hier abgefangen werden (Fehler, Wo), z. B. für ein Fehlerprotokoll
     static HoverCnt := 0, TipMs := 0    ; Anfahrten und Zeit bis zum Tooltip beim laufenden Wurf
+    static ClickT := 0, HoverTs := []   ; Ende des letzten Klicks und Beginn jeder Anfahrt danach (ms seit dem Klick)
+    static Tempo := Map()               ; gelernte Wartezeit bis zur Anfahrt, je Art (siehe LeadPlan)
 
     static Init(iniPath, logDir := "") {
         this.IniPath := iniPath
@@ -162,6 +164,8 @@ WartenVorLesen=300
 AufAenderungWarten=1
 ; so lange (ms) maximal auf neue Werte warten
 MaxWartezeit=4000
+; 1 = kommt der neue Wurf immer erst nach dem ersten Hinfahren, die passende Wartezeit selbst lernen
+TempoLernen=1
 ; Abbruch, wenn sich die Werte so oft hintereinander NICHT ändern (Steine leer / Fenster zu)
 MaxUnveraendert=8
 ; Abbruch, wenn so oft hintereinander gar keine Stats lesbar sind
@@ -1971,7 +1975,7 @@ AutoHoehe=800
         extra := []
         for n in t.skills
             extra.Push({name: n, fold: this.FoldSkill(n), alt: this.SkillDeFold(n)})
-        votes := Map(), unknown := "", maybe := false, pool := this.SkillPool(t.skills)
+        votes := Map(), unknown := "", maybe := false, pool := this.SkillPool(t.skills), known := Map(), odd := [], doubt := []
         for text in texts
             for s in this.SkillLines(text) {
                 n := this.NearestSkill(s, extra, pool)
@@ -1989,11 +1993,23 @@ AutoHoehe=800
                         maybe := maybe || this.IsTargetName(n.name, extra) || this.IsTargetName(a.name, extra)
                     }
                 } else {
-                    unknown := s
+                    unknown := s, odd.Push(s)
                     ; könnte das verstümmelte Ziel sein? Nicht, wenn es klar ein anderer Skill ist
-                    maybe := maybe || (this.LikeTarget(this.FoldSkill(s), extra) && !this.OtherSkill(s, extra))
+                    if (this.LikeTarget(this.FoldSkill(s), extra) && !this.OtherSkill(s, extra))
+                        doubt.Push(s)
                 }
             }
+        ; Zweifelhafte Lesungen ("Exhilaratm", "Requisition") halten nicht an, wenn eine andere Lesung denselben Skill
+        ; klar zeigt ("Exhilaration", "Magical Requisition") und auch sie ihm am ähnlichsten sind, nicht dem Ziel
+        if (doubt.Length && !maybe && !votes.Count) {
+            for s in odd {
+                a := this.NearestAll(s, extra)
+                if (a.rel <= 0.2 && this.SkillFits(a) && !this.IsTargetName(a.name, extra) && this.TargetRel(this.FoldSkill(s), extra) >= a.rel + 0.3)
+                    known[a.name] := 1, unknown := a.name
+            }
+            for s in doubt
+                maybe := maybe || known.Count != 1 || !known.Has(this.NearestAll(s, extra).name)
+        }
         mine := 0, other := 0, top := "", topN := 0
         for name, c in votes {
             own := false
@@ -2010,7 +2026,7 @@ AutoHoehe=800
             ; gar keine Skill-Zeile zu sehen oder unleserlich
             if (unknown = "")
                 return {state: texts.Length >= 2 ? "miss" : "unsure", show: "keiner"}
-            return {state: maybe ? "unsure" : "miss", show: unknown "?"}
+            return {state: maybe ? "unsure" : "miss", show: unknown (known.Count = 1 && !maybe ? "" : "?")}
         }
         return {state: !mine ? "miss" : mine > other ? "hit" : "unsure", show: top}
     }
@@ -3099,7 +3115,7 @@ AutoHoehe=800
             if (p := this.StatPos(line, t)) {
                 num := this.ParseNumber(SubStr(line, p), InStr(cur, "Awak"), this.HardMax(t.stat, cur), this.StatRange(t.stat, cur))
                 if InStr(cur, "Awak") {                  ; Erweckung: erst sammeln, dann zusammenzählen
-                    this.SumOf(sums, cur).full.Push(num)
+                    o := this.SumOf(sums, cur), o.full.Push(num), o.seq.Push(num.vals)
                     continue
                 }
                 yes := 0
@@ -3110,17 +3126,54 @@ AutoHoehe=800
                 if (rank[st] > rank[best.state])
                     best := {state: st, clean: num.clean, show: num.show}
             } else if (InStr(cur, "Awak") && IsObject(pn := this.PartNum(line, t, IsObject(all) ? all : [text], cur)))
-                this.SumOf(sums, cur).part.Push(pn)     ; nur der Anfang des Namens lesbar ("Critical +16")
+                o := this.SumOf(sums, cur), o.part.Push(pn), o.seq.Push(pn.num.vals)     ; nur der Anfang des Namens lesbar ("Critical +16")
         }
         for sct, s in sums {
             j := this.JudgeSum(s.full, t, s.part)
+            j.seq := s.seq, j.parts := s.part.Length
             if (rank[j.state] > rank[best.state])
                 best := j
         }
         return best
     }
 
-    static SumOf(sums, sect) => sums.Has(sect) ? sums[sect] : (sums[sect] := {full: [], part: []})
+    static SumOf(sums, sect) => sums.Has(sect) ? sums[sect] : (sums[sect] := {full: [], part: [], seq: []})
+
+    ; Mehrere Zeilen eines Stats (+17 +13 +16): fehlt einer Lesung eine Zeile oder ist ein Name nur halb lesbar, reicht
+    ; ihre Summe nicht - der Treffer galt dann als unklar. Zeigen mindestens zwei Lesungen dieselben Zeilen vollständig und
+    ; reichen sie, zählen die Lesungen nicht mit, deren Zeilen in derselben Reihenfolge darin enthalten sind.
+    ; Betrifft nur Lesungen, die ohnehin angehalten hätten: aus "unklar" kann nur ein Treffer werden, nie "weiter".
+    static DropShort(js) {
+        full := ""
+        for a in js {
+            if !(a.state = "hit" && a.clean && a.HasOwnProp("seq") && a.seq.Length > 1 && !a.parts)
+                continue
+            n := 0
+            for b in js
+                n += b.state = "hit" && b.HasOwnProp("seq") && !b.parts && b.seq.Length = a.seq.Length && this.SeqIn(b.seq, a.seq)
+            if (n >= 2 && (!IsObject(full) || a.seq.Length > full.Length))
+                full := a.seq
+        }
+        if IsObject(full)
+            for a in js
+                if (a.state != "hit" && a.HasOwnProp("seq") && this.SeqIn(a.seq, full))
+                    a.state := "none", a.clean := false
+    }
+
+    ; Stehen die Zeilen a (je Zeile die möglichen Werte) in derselben Reihenfolge auch in b?
+    static SeqIn(a, b) {
+        k := 0
+        for x in a {
+            found := false
+            while (!found && ++k <= b.Length)
+                for v in x
+                    for w in b[k]
+                        found := found || v = w
+            if !found
+                return false
+        }
+        return true
+    }
 
     ; Zeile, in der nur der Anfang des Namens zu lesen ist und die dieses Ziel sein könnte -> {word, num}, sonst "".
     ; Steht dieselbe Zahl in irgendeiner Lesung bei einem bekannten anderen Stat mit gleichem Anfang, ist es der.
@@ -3286,10 +3339,12 @@ AutoHoehe=800
             cln := Map("hit", 0, "miss", 0, "unsure", 0, "none", 0)
             show := "", cshow := "", blank := ""
             slot := IsObject(t.skills) ? this.JudgeSkill(texts, t) : this.IsSlotTarget(t) ? this.JudgeSlots(texts, t) : ""
-            for text in texts {
-                if IsObject(slot)
-                    break
-                j := t.HasOwnProp("wpn") ? this.JudgeWpn(text, t, texts) : this.Judge(text, t, texts)
+            js := []
+            if !IsObject(slot)
+                for text in texts
+                    js.Push(t.HasOwnProp("wpn") ? this.JudgeWpn(text, t, texts) : this.Judge(text, t, texts))
+            this.DropShort(js)
+            for j in js {
                 ; Name da, Zahl unlesbar: zählt nur, wenn keine andere Lesung eine Zahl hat
                 if (j.state = "unsure" && InStr(j.show, "unlesbar") = 1) {
                     blank := j.show
@@ -3485,6 +3540,7 @@ AutoHoehe=800
             this.Button(p, btn, true)
             this.Pause(50)
             this.Button(p, btn, false)
+            this.ClickT := this.Tick(), this.HoverTs := []
             this.Pause(times > 1 ? 60 : 30)
         }
     }
@@ -3495,7 +3551,7 @@ AutoHoehe=800
     static Hover(p, n := 0) {
         static dirs := [[-40, 40], [-46, 4], [-34, -38], [2, -46], [-56, 20]]
         static offs := [[0, 0], [4, 3], [-4, -3], [5, -4], [-5, 4]]
-        this.HoverCnt++
+        this.HoverCnt++, this.HoverTs.Push(this.Tick() - this.ClickT)
         CoordMode("Mouse", "Screen")
         k := Mod(n, dirs.Length) + 1
         dx := dirs[k][1], dy := dirs[k][2], x := p[1] + offs[k][1], y := p[2] + offs[k][2]
@@ -3609,15 +3665,26 @@ AutoHoehe=800
 
     ; n = wievielter Anlauf in Folge ohne Änderung. Ab dem zweiten wird leicht versetzt geklickt:
     ; war der Punkt am Rand des Knopfs eingemessen, trifft eine der Stellen.
-    static RunSteps(steps, n := 0) {
+    ; lead > 0: Anfahrt aufs Item erst lead ms nach dem Klick (gelernt), statt der eingetragenen Wartezeiten davor und danach.
+    static RunSteps(steps, n := 0, plan := "", lead := 0) {
         static offs := [[0, 0], [0, -3], [-5, -2], [5, -2], [0, 3], [-3, -5]]
         CoordMode("Mouse", "Screen")
         o := offs[Mod(this.ClickOff + n, offs.Length) + 1]
         if IsObject(this.Dev)
             this.Dev.Attempt(n)
-        for st in steps {
+        for i, st in steps {
             if this.StopReq
                 return
+            if (lead && i > plan.click) {
+                if (i < plan.hover)
+                    continue
+                while (!this.StopReq && (rest := this.ClickT + lead - this.Tick()) > 0)
+                    this.Pause(Min(rest, 100))
+                if !this.StopReq
+                    this.Hover(this.GetPoint(st[2]), this.HoverOff)
+                this.Pause(230)
+                return
+            }
             a := st[1]
             if (a = "click" || a = "rclick" || a = "dclick") {
                 p := this.GetPoint(st[2])
@@ -3648,11 +3715,103 @@ AutoHoehe=800
         }
     }
 
+    ; Tempo der Erweckung: Das Spiel zeigt den neuen Wurf erst einige Zeit nach dem Klick. Fährt die Maus vorher aufs Item, steht
+    ; der alte Tooltip da und es muss neu angefahren werden (in den Logs bei jedem Wurf, ca. 2 s). Ist das bei zwei von drei
+    ; Würfen so, wird die Wartezeit gelernt: lo = da war es noch zu früh, hi = da stand der neue Wurf, probiert wird dazwischen.
+    ; Nie kürzer als im Ablauf eingetragen. Bringt es nichts, gilt wieder der Ablauf. Abschalten: [Allgemein] TempoLernen=0
+    ; LeadPlan: nur für Abläufe „click, wait …, hover, wait …“ -> {click, hover, wait}, sonst ""
+    static LeadPlan(steps) {
+        p := {click: 0, hover: 0, wait: 0}
+        for i, st in steps {
+            if (st[1] = "click")
+                p := {click: i, hover: 0, wait: 0}
+            else if (st[1] = "hover" && p.click && !p.hover)
+                p.hover := i
+            else if (st[1] = "wait")
+                p.wait += p.hover ? 0 : Integer(st[2])
+            else
+                p := {click: 0, hover: 0, wait: 0}
+        }
+        return p.click && p.hover ? p : ""
+    }
+
+    static LeadOf(art) => this.Tempo.Has(art) ? this.Tempo[art] : (this.Tempo[art] := {mode: "messen", last: [], norm: 0, lo: 0, hi: 0, lead: 0, oks: 0, every: 15, sum: 0, n: 0})
+
+    ; Ergebnis eines Wurfs. used = benutzte Wartezeit (0 = Ablauf wie eingetragen), early = der alte Wurf war noch zu sehen
+    ; oder es musste neu angefahren werden, ts = Beginn der Anfahrten, tip = Zeit bis zum neuen Tooltip
+    static LeadLearn(s, used, early, ts, tip, least) {
+        if (!ts.Length || ts[ts.Length] > 8000 || s.mode = "aus")       ; Pause im Lauf: sagt nichts über das Spiel
+            return
+        bad := ts[1], good := ts[ts.Length]
+        if (s.mode = "messen") {
+            s.last.Push({early: early && good > bad, bad: bad, good: good, tip: tip})
+            if (s.last.Length > 3)
+                s.last.RemoveAt(1)
+            c := 0, sum := 0
+            for x in s.last
+                c += x.early, sum += x.tip
+            if (s.last.Length < 3 || c < 2)
+                return
+            s.norm := sum / 3
+            for x in s.last
+                if x.early
+                    s.lo := Max(s.lo, x.bad), s.hi := s.hi ? Min(s.hi, x.good) : x.good
+            s.mode := "lernen"
+        } else if used {
+            s.sum += tip, s.n++
+            if (s.n >= 12) {                       ; nicht schneller als der Ablauf? Dann lassen
+                if (s.sum / s.n > s.norm - 50) {
+                    s.mode := "aus", s.lead := 0
+                    return
+                }
+                s.sum := 0, s.n := 0
+            }
+            if early {
+                s.lo := Max(s.lo, bad), s.every := s.oks >= s.every ? Min(60, s.every * 2) : s.every, s.oks := 0
+                if (s.hi < s.lo + 60)
+                    s.hi := Max(s.lo + 120, Min(good, s.lo + 400))
+            } else {
+                s.hi := Min(s.hi, bad)
+                if (++s.oks > s.every)             ; läuft: ab und zu etwas früher probieren
+                    s.lo := Min(s.lo, s.hi) - 160, s.oks := s.every
+            }
+        }
+        s.lo := Min(s.lo, s.hi)
+        s.lead := Round(Max(least, s.hi - s.lo > 150 ? (s.lo + s.hi) / 2 : s.hi + 30))
+    }
+
+    ; Ausgangswerte vor dem ersten Klick, mehrfach gelesen: Wird der alte Tooltip nach dem Klick anders gelesen als vorher,
+    ; gälte er als neuer Wurf und der Bot läge ab da immer einen Wurf zurück.
+    static FirstRead(targets) {
+        text := ""
+        loop 4 {
+            if this.StopReq
+                break
+            if IsObject(this.HoverAt) {
+                this.Hover(this.HoverAt, A_Index - 1)
+                this.Pause(300)
+            }
+            try text := this.ReadStats(A_Index - 1)
+            if (this.StatKey(text, targets) != "")
+                return this.ReadMore(text, targets)
+        }
+        return [text]
+    }
+
+    ; Zeigt mehr als die Hälfte der Lesungen noch den vorigen Wurf? (kam in 1070 echten Wurfpaaren nie vor)
+    static MostOld(texts, prevTexts) {
+        c := 0
+        for t in texts
+            c += this.SameAny(t, prevTexts)
+        return c * 2 > texts.Length
+    }
+
     ; Auf den neuen Tooltip warten: lesen, und solange nichts oder noch der alte Wurf zu sehen
     ; ist, neu anfahren und mit anderer Einstellung lesen. Klickt NIE auf Enhance.
-    ; Rückgabe: {text, key, changed, hovers, rounds}
-    static ReadTip(prevTexts, targets, waitChg, maxWait, maxMiss) {
-        hovers := 0, rounds := 0, v := 0, staleRounds := 0
+    ; again = Zeitpunkt, ab dem beim alten Wurf neu angefahren wird (gelernt), 0 = nach 900 ms
+    ; Rückgabe: {text, key, changed, hovers, rounds, old} (old = der alte Wurf war zu sehen, moved = Maus war weg, ts = Anfahrten)
+    static ReadTip(prevTexts, targets, waitChg, maxWait, maxMiss, again := 0) {
+        hovers := 0, rounds := 0, v := 0, staleRounds := 0, seen := false, moved := false
         text := this.ReadStats()
         loop {
             t0 := this.Tick(), last := t0, old := ""
@@ -3660,11 +3819,11 @@ AutoHoehe=800
                 key := this.StatKey(text, targets)
                 stale := key != "" && waitChg && this.SameAny(text, prevTexts)
                 if stale
-                    old := text
+                    old := text, seen := true
                 if ((key != "" && !stale) || this.StopReq || this.Tick() - t0 >= maxWait)
                     break
-                if (IsObject(this.HoverAt) && (this.Tick() - last >= (key = "" ? 400 : 900) || !this.AtPoint(this.HoverAt))) {
-                    hovers++
+                if (IsObject(this.HoverAt) && ((key != "" && again ? this.Tick() >= again : this.Tick() - last >= (key = "" ? 400 : 900)) || !this.AtPoint(this.HoverAt))) {
+                    hovers++, again := 0, moved := moved || !this.AtPoint(this.HoverAt)
                     this.Hover(this.HoverAt, this.HoverOff + hovers)
                     this.Pause(230)
                     last := this.Tick()
@@ -3690,7 +3849,7 @@ AutoHoehe=800
             if (this.WaitGame(IsObject(this.HoverAt) ? [this.HoverAt] : []) != "")
                 break
         }
-        return {text: text, key: key, changed: key != "" && !(waitChg && this.SameAny(text, prevTexts)), hovers: hovers, rounds: rounds}
+        return {text: text, key: key, changed: key != "" && !(waitChg && this.SameAny(text, prevTexts)), hovers: hovers, rounds: rounds, old: seen, moved: moved, ts: this.HoverTs.Clone()}
     }
 
     ; ------------------------------------------------------------------ Start / Stopp
@@ -3751,7 +3910,11 @@ AutoHoehe=800
             maxSame  := Integer(this.Ini("Allgemein", "MaxUnveraendert", "8"))
             same := 0
             prevTexts := []      ; alle Lesungen des vorigen Wurfs
-            this.HoverAt := "", this.GameHwnd := 0, this.ClickOff := 0, this.HoverOff := 0
+            this.HoverAt := "", this.GameHwnd := 0, this.ClickOff := 0, this.HoverOff := 0, this.HoverTs := []
+            plan := waitChg && this.Ini("Allgemein", "TempoLernen", "1") = "1" ? this.LeadPlan(steps) : ""
+            if (this.LeadOf(this.Art()).mode = "aus")          ; neuer Lauf, neuer Versuch
+                this.Tempo.Delete(this.Art())
+            tempo := this.LeadOf(this.Art()), runT := 0, rolls := 0
             no := 0              ; gezählt werden Rolls; ein neuer Anlauf ohne Änderung zählt nicht mit
             hp := this.HoverPoint()
             if (hp != "")
@@ -3774,13 +3937,7 @@ AutoHoehe=800
             ; Item fahren - sonst gälte beim ersten Versuch auch der alte Wurf als neu.
             why := this.WaitGame(points)
             if (why = "" && waitChg && !this.StopReq) {
-                if IsObject(this.HoverAt) {
-                    this.Hover(this.HoverAt)
-                    this.Pause(300)
-                }
-                try prevTexts := [this.ReadStats()]
-                if (IsObject(this.Dev) && this.Dev.FirstTexts.Length)
-                    prevTexts := this.Dev.FirstTexts
+                prevTexts := IsObject(this.Dev) && this.Dev.FirstTexts.Length ? this.Dev.FirstTexts : this.FirstRead(targets)
             }
 
             loop {
@@ -3805,16 +3962,53 @@ AutoHoehe=800
                 }
                 this.Status("Erweckung " no " / " (unlimited ? "∞" : maxTries) (same ? "   (keine Änderung, Anlauf " same + 1 " / " maxSame ")" : ""))
                 this.HoverCnt := 0, t0 := this.Tick()
-                this.RunSteps(steps, same)
+                if !runT
+                    runT := t0
+                lead := IsObject(plan) && !same ? tempo.lead : 0
+                this.RunSteps(steps, same, plan, lead)
                 if this.StopReq {
                     result := "Gestoppt bei Versuch " no "."
                     break
                 }
-                this.Pause(waitRead)
+                if !lead
+                    this.Pause(waitRead)
                 ; Erst weiter, wenn wirklich Stats gelesen wurden (und bei waitChg neue).
                 ; Eine leere Lesung zählt NIE als Änderung.
-                r := this.ReadTip(prevTexts, targets, waitChg, same ? Min(maxWait, 3000) + 250 * same : maxWait, maxMiss)
-                text := r.text, key := r.key, this.TipMs := this.Tick() - t0
+                r := this.ReadTip(prevTexts, targets, waitChg, same ? Min(maxWait, 3000) + 250 * same : maxWait + (lead ? 700 : 0), maxMiss
+                    , lead ? Max(this.Tick() + 250, this.ClickT + tempo.hi + 30) : 0)
+                texts := ""
+                if (waitChg && r.changed) {
+                    this.TipMs := this.Tick() - t0
+                    texts := this.ReadMore(r.text, targets)
+                    ; Sicherheitshalber: zeigen die Lesungen überwiegend noch den vorigen Wurf, war die erste nur verlesen.
+                    ; Dann auf den neuen warten, statt ihn ungesehen wegzurollen
+                    if (!this.StopReq && this.MostOld(texts, prevTexts)) {
+                        h := r.hovers, r := this.ReadTip(prevTexts, targets, waitChg, maxWait, maxMiss)
+                        r.hovers += h, r.old := true, texts := ""
+                    }
+                }
+                ; Nach einem zweiten Klick: Kam der erste Wurf nur spät an, folgt jetzt noch einer. Abwarten und nochmal hinsehen,
+                ; sonst läge der Bot ab hier immer einen Wurf zurück und sähe einen Treffer erst nach dem nächsten Klick.
+                ; Ebenso, wenn der neue Wurf viel früher da ist als je zuvor: dann ist es wohl noch der vorige
+                soon := tempo.lo && !same && !r.old && !r.hovers && r.ts.Length && r.ts[1] < tempo.lo - 250
+                if (IsObject(texts) && (same || soon) && IsObject(this.HoverAt) && !this.StopReq) {
+                    e := this.Evaluate(texts, targets)
+                    if !(e.ok || e.unsure) {
+                        while (!this.StopReq && this.Tick() < this.ClickT + Max(3500, tempo.hi + 200))
+                            this.Pause(100)
+                        this.Hover(this.HoverAt, this.HoverOff + 1)
+                        this.Pause(230)
+                        r2 := this.ReadTip(texts, targets, true, 700, 2)
+                        if r2.changed {
+                            texts := this.ReadMore(r2.text, targets), r2.old := true, r2.hovers += r.hovers + 1, r := r2
+                            this.TipMs := this.Tick() - t0
+                        } else if soon              ; das Spiel ist wirklich schneller geworden
+                            tempo.lo := r.ts[1]
+                    }
+                }
+                text := r.text, key := r.key
+                if !IsObject(texts)
+                    this.TipMs := this.Tick() - t0
                 if (key = "") {
                     this.DebugShot(no, "nicht_lesbar")
                     FileAppend("[" no "] NICHT LESBAR nach " r.hovers " Anfahrten  -> angehalten`n", logFile, "UTF-8")
@@ -3860,6 +4054,7 @@ AutoHoehe=800
                             break
                         }
                     }
+                    prevTexts.Push(text)          ; auch diese Lesung ist ab jetzt "alt"
                     if (same < maxSame)
                         continue
                     warn := true
@@ -3870,9 +4065,16 @@ AutoHoehe=800
                     break
                 }
                 ; hat es erst versetzt geklappt, dort weitermachen
-                this.ClickOff += same, this.HoverOff += r.hovers, same := 0
+                if (IsObject(plan) && !same && !r.moved && !this.StopReq) {
+                    this.LeadLearn(tempo, lead, r.old || r.hovers > 0, r.ts, this.TipMs, plan.wait)
+                    if (!lead != !tempo.lead)
+                        this.Say(tempo.lead ? "Tempo: Das Item wird ab jetzt etwas später angefahren, die beste Wartezeit wird gelernt."
+                            : "Tempo: Späteres Anfahren bringt hier nichts, es gilt wieder der Ablauf wie eingetragen.")
+                }
+                this.ClickOff += same, this.HoverOff += r.hovers, same := 0, rolls++
 
-                texts := this.ReadMore(text, targets)
+                if !IsObject(texts)
+                    texts := this.ReadMore(text, targets)
                 if IsObject(this.Dev)
                     this.Dev.Worked(texts, prevTexts)
                 prevTexts := texts
@@ -3881,7 +4083,7 @@ AutoHoehe=800
                     try this.OnThrow.Call(no, e, texts)
                 this.DebugShot(no, e.ok ? "treffer" : e.unsure ? "unklar" : "weiter", e.summary)
                 entry := "[" no "] " e.summary (e.ok ? "  -> TREFFER" : e.unsure ? "  -> UNKLAR, angehalten" : "  -> weiter")
-                    . (r.hovers ? "   (Tooltip nach " r.hovers "x Neuanfahren)" : "")
+                    . "   (Tooltip nach " this.TipMs " ms" (r.hovers ? ", " r.hovers "x Neuanfahren" : "") (lead ? ", Vorlauf " lead : "") ")"
                     . "`n"
                 for t in texts
                     entry .= "    " A_Index ": " StrReplace(StrReplace(t, "`r"), "`n", " | ") "`n"
@@ -3904,6 +4106,9 @@ AutoHoehe=800
             result := "Fehler: " err.Message
             this.Fail(err, "Erweckung-Lauf")
         }
+        if (IsSet(logFile) && rolls)
+            try FileAppend("# Ende " FormatTime(, "HH:mm:ss") "  " StrSplit(result, "`n", "`r")[1] "  " rolls " Würfe, "
+                . Format("{:.1f}", (this.Tick() - runT) / 1000 / rolls) " s je Wurf" (tempo.lead ? ", Vorlauf gelernt: " tempo.lead " ms (" Round(tempo.lo) " bis " Round(tempo.hi) ")" : "") "`n", logFile, "UTF-8")
         if IsObject(this.Dev) {
             try this.Dev.End()
             this.Dev := ""

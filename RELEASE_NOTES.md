@@ -1,3 +1,11 @@
+## Neu in 2.5.12
+
+- Rappelz Erweckung, **kein unnötiges Neuanfahren bei der Erweckung**: Das Spiel zeigt den neuen Wurf erst einige Zeit nach dem Klick. Bisher fuhr der Bot zu früh aufs Item, sah noch den alten Tooltip und musste bei jedem Wurf neu anfahren. Jetzt merkt er das in den ersten drei Würfen und lernt die passende Wartezeit selbst. Bringt es nichts, bleibt alles wie eingetragen. Wie viel Zeit das spart, hängt vom Spiel ab: Kommt das Ergebnis erst rund 3 Sekunden nach dem Klick, wird es kaum schneller, kommt es früher, bis zu etwa 2 Sekunden je Wurf (im Nachbau gemessen). Abschalten: `TempoLernen=0` unter `[Allgemein]` in der `RappelzErweckung.ini`.
+- **Weniger unnötige Halte bei Skills**: Eine einzige schlechte Lesung („Requisition“ statt „Magical Requisition“) hielt den Bot an, obwohl die anderen Lesungen klar einen anderen Skill zeigten. Jetzt rollt er dann weiter.
+- **Treffer sicherer erkannt**: Steht ein Stat mehrmals im Tooltip (z. B. Critical Power +17 +13 +16), galt ein Treffer als „UNKLAR“, wenn eine Lesung eine der Zeilen verpasst hatte. Zeigen zwei Lesungen alle Zeilen vollständig, ist es jetzt ein Treffer.
+- Hängt das Spiel und klickt der Bot deshalb ein zweites Mal, konnte er danach um einen Wurf hinterherhinken und einen Treffer erst nach dem nächsten Klick sehen. Er wartet jetzt ab und sieht nochmal hin.
+- Das Protokoll je Lauf zeigt die Zeit bis zum Tooltip und am Ende die Würfe und das Tempo.
+
 ## Neu in 2.5.11
 
 - Rappelz Erweckung, neue Auswahl **Waffe (Lv 195)** neben „Erweckung“ und „Identifikation“, für die Höllen-Waffen. Das Fenster **Wunsch-Stats** zeigt je Waffentyp (14 Typen) alle Stats, die bei der Identifikation möglich sind, mit ihrem Bereich. Stat anhaken, Min und Max eintragen, fertig. Dazu lässt sich einstellen, wie viele Soul-Slots die Waffe mindestens haben muss.
